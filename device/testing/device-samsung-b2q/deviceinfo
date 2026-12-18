@@ -18,14 +18,14 @@ deviceinfo_kernel_cmdline="console=ttyGS0 loglevel=7 panic=-1 arm-smmu.disable_b
 
 # Boot image / boot-deploy metadata
 deviceinfo_generate_bootimg="true"
-deviceinfo_bootimg_header_version="3"
+deviceinfo_header_version="3"
 deviceinfo_bootimg_qcdt="false"
-deviceinfo_bootimg_os_version="11.0.0"
-deviceinfo_bootimg_os_patch_level="2026-05"
-deviceinfo_bootimg_board="SRPUC03A018"
 
 # Offsets and page size (for vendor_boot / boot.img)
 deviceinfo_flash_method="heimdall-bootimg"
+deviceinfo_flash_heimdall_partition_kernel="BOOT"
+deviceinfo_flash_heimdall_partition_vendor_boot="VENDOR_BOOT"
+deviceinfo_flash_heimdall_partition_vbmeta="VBMETA"
 deviceinfo_flash_pagesize="4096"
 deviceinfo_flash_offset_base="0x00000000"
 deviceinfo_flash_offset_kernel="0x00008000"
