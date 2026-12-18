@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Trigger or clear the ESP32 attention LED over USB serial or Flip Wi-Fi HTTP."""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+import sys
+import termios
+import time
+import urllib.error
+import urllib.request
+
+DEFAULT_BAUD = 115200
+DEFAULT_HOSTS = ("esp32-alert.local", "10.118.92.74")
+
+
+def find_serial_port() -> str | None:
+    env_port = os.environ.get("ESP_ALERT_PORT")
+    if env_port and os.path.exists(env_port):
+        return env_port
+    by_id = sorted(glob.glob("/dev/serial/by-id/usb-Silicon_Labs_CP2102*"))
+    if by_id:
+        return os.path.realpath(by_id[0])
+    if os.path.exists("/dev/ttyUSB0"):
+        return "/dev/ttyUSB0"
+    return None
+
+
+def send_serial_command(port: str, cmd: str, timeout: float = 2.5) -> dict | None:
+    import serial  # system python-pyserial
+
+    ser = serial.Serial(port, DEFAULT_BAUD, timeout=0.2)
+
+    try:
+        # Disable HUPCL so closing the port does not drop DTR/RTS and reset the ESP32.
+        attrs = termios.tcgetattr(ser.fileno())
+        attrs[2] &= ~termios.HUPCL
+        termios.tcsetattr(ser.fileno(), termios.TCSANOW, attrs)
+    except termios.error:
+        pass
+
+    try:
+        ser.reset_input_buffer()
+        ser.write((cmd + "\n").encode("utf-8"))
+        ser.flush()
+
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            raw = ser.readline()
+            if not raw:
+                continue
+            line = raw.decode("utf-8", errors="replace").strip()
+            if line.startswith("{") and line.endswith("}"):
+                try:
+                    return json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+        return None
+    finally:
+        ser.close()
+
+
+def send_http_command(path: str, timeout: float = 1.5) -> dict | None:
+    env_host = os.environ.get("ESP_ALERT_HOST")
+    hosts = (env_host,) if env_host else DEFAULT_HOSTS
+    for host in hosts:
+        url = f"http://{host}{path}"
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as resp:
+                data = resp.read().decode("utf-8", errors="replace").strip()
+                return json.loads(data)
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError):
+            continue
+    return None
+
+
+def build_commands(args: argparse.Namespace) -> tuple[str, str]:
+    action = args.action
+    value = args.value
+    if action in ("on", "alert"):
+        sec = int(value) if value else 0
+        if sec:
+            return f"ALERT {sec}", f"/alert?seconds={sec}"
+        return "ALERT", "/alert"
+    if action == "pulse":
+        sec = int(value) if value else 8
+        return f"PULSE {sec}", f"/pulse?seconds={sec}"
+    if action == "rate":
+        mbps = float(value) if value else 0.0
+        return f"RATE {mbps}", f"/rate?mbps={mbps}"
+    if action in ("stop", "normal"):
+        return "STOP", "/stop"
+    if action == "off":
+        return "OFF", "/off"
+    if action == "status":
+        return "STATUS", "/status"
+    raise ValueError(f"Unsupported action: {action}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        prog="esp-alert",
+        description="Control ESP32 attention LED over USB serial or Wi-Fi HTTP.",
+    )
+    parser.add_argument(
+        "action",
+        choices=["on", "alert", "pulse", "stop", "normal", "off", "status", "rate"],
+        help="LED action to trigger",
+    )
+    parser.add_argument(
+        "value",
+        nargs="?",
+        default=None,
+        help="Seconds for on/alert/pulse, or upload Mbps for rate",
+    )
+    parser.add_argument(
+        "-q", "--quiet",
+        action="store_true",
+        help="Suppress output and exit 0 even if ESP32 is unreachable",
+    )
+    args = parser.parse_args()
+    serial_cmd, http_path = build_commands(args)
+
+    port = find_serial_port()
+    if port:
+        try:
+            res = send_serial_command(port, serial_cmd)
+            if res is not None:
+                if not args.quiet:
+                    print(json.dumps(res))
+                return 0
+        except Exception:
+            pass
+
+    res = send_http_command(http_path)
+    if res is not None:
+        if not args.quiet:
+            print(json.dumps(res))
+        return 0
+
+    if not args.quiet:
+        print("esp-alert: ESP32 unreachable on USB serial or Wi-Fi", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,34 @@
+# Reference: <https://postmarketos.org/deviceinfo>
+# Everything in this file is case-sensitive!
+
+# Device metadata
+deviceinfo_format_version="0"
+deviceinfo_name="Samsung Galaxy Z Flip3 5G"
+deviceinfo_manufacturer="Samsung"
+deviceinfo_codename="samsung-b2q"
+deviceinfo_year="2021"
+deviceinfo_arch="aarch64"
+deviceinfo_chassis="handset"
+deviceinfo_keyboard="false"
+deviceinfo_external_storage="false"
+
+# Kernel / DTB
+deviceinfo_dtb="qcom/sm8350-samsung-b2q-full"
+deviceinfo_kernel_cmdline="console=ttyGS0 loglevel=7 panic=-1 arm-smmu.disable_bypass=0"
+
+# Boot image / boot-deploy metadata
+deviceinfo_generate_bootimg="true"
+deviceinfo_bootimg_header_version="3"
+deviceinfo_bootimg_qcdt="false"
+deviceinfo_bootimg_os_version="11.0.0"
+deviceinfo_bootimg_os_patch_level="2026-05"
+deviceinfo_bootimg_board="SRPUC03A018"
+
+# Offsets and page size (for vendor_boot / boot.img)
+deviceinfo_flash_method="heimdall-bootimg"
+deviceinfo_flash_pagesize="4096"
+deviceinfo_flash_offset_base="0x00000000"
+deviceinfo_flash_offset_kernel="0x00008000"
+deviceinfo_flash_offset_ramdisk="0x02000000"
+deviceinfo_flash_offset_tags="0x01e00000"
+deviceinfo_flash_offset_dtb="0x01f00000"

@@ -1,0 +1,70 @@
+# Reference: <https://postmarketos.org/devicepkg>
+pkgname=linux-samsung-b2q
+pkgver=7.4_rc7
+pkgrel=0
+pkgdesc="Samsung Galaxy Z Flip3 5G (SM8350) mainline kernel"
+arch="aarch64"
+_carch="arm64"
+_flavor="samsung-b2q"
+url="https://kernel.org"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps pmb:cross-native"
+makedepends="
+	bash
+	bc
+	bison
+	devicepkg-dev
+	findutils
+	flex
+	gmp-dev
+	mpc1-dev
+	mpfr-dev
+	openssl-dev
+	perl
+	postmarketos-installkernel
+	python3
+	xz
+"
+
+# Source
+_config="config-$_flavor.$arch"
+_src="/home/cj/flip3-scratch/kernels/mainline-linux"
+source="$_config"
+
+prepare() {
+	default_prepare
+	cp "$srcdir/$_config" "$builddir/.config"
+}
+
+build() {
+	unset LDFLAGS
+	make -C "$_src" O="$builddir" ARCH="$_carch" CC="${CC:-gcc}" \
+		KBUILD_BUILD_VERSION="$((pkgrel + 1))-postmarketOS" \
+		olddefconfig
+	make -C "$_src" O="$builddir" ARCH="$_carch" CC="${CC:-gcc}" \
+		KBUILD_BUILD_VERSION="$((pkgrel + 1))-postmarketOS" \
+		Image dtbs modules
+}
+
+package() {
+	# Samsung ABL honors the arm64 header text_offset (stock kernel: 0x80000,
+	# mainline writes 0). Patch it so the kernel is loaded where ABL expects.
+	printf '\x00\x00\x08\x00\x00\x00\x00\x00' | \
+		dd of="$builddir/arch/$_carch/boot/Image" bs=1 seek=8 conv=notrunc
+
+	install -Dm644 "$builddir/arch/$_carch/boot/Image" \
+		"$pkgdir/boot/vmlinuz"
+
+	make -C "$_src" O="$builddir" ARCH="$_carch" \
+		INSTALL_MOD_PATH="$pkgdir" \
+		INSTALL_MOD_STRIP=1 \
+		modules_install
+
+	make -C "$_src" O="$builddir" ARCH="$_carch" \
+		INSTALL_DTBS_PATH="$pkgdir/boot/dtbs" \
+		dtbs_install
+}
+
+sha512sums="
+d6b932ebddec00dea2b8e605ab31655a0378f5048a7a9668717cbfbd8c2c8f2ab4cc4d15b391ecccbec298af1b67c579401351b8e5aa73b237ac287b1d68683d  config-samsung-b2q.aarch64
+"

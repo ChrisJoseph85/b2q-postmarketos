@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Bridge this computer's network bandwidth to the ESP32 attention LED.
+
+LED behaviour (mapped in the ESP32 firmware):
+  < 0.2 Mbps   off
+  0.2-2 Mbps   blinks, faster as bandwidth rises
+  >= 2 Mbps    solid on
+
+By default the metric is total bandwidth (upload + download); pass
+--metric up or --metric down to watch one direction only. Counters are read
+from /proc/net/dev (no network access needed). The rate is sent to the ESP32
+over USB serial when the board is plugged in, or over HTTP (mDNS
+esp32-alert.local) when it is only powered over Wi-Fi.
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import os
+import sys
+import termios
+import time
+import urllib.error
+import urllib.request
+from collections import deque
+from pathlib import Path
+
+NET_DEV = Path("/proc/net/dev")
+DEFAULT_BAUD = 115200
+DEFAULT_HOSTS = ("esp32-alert.local", "10.118.92.74")
+
+
+def read_counters() -> dict[str, tuple[int, int]]:
+    """Return {interface: (rx_bytes, tx_bytes)} for every non-loopback iface."""
+    per: dict[str, tuple[int, int]] = {}
+    for line in NET_DEV.read_text().splitlines()[2:]:
+        name, sep, rest = line.partition(":")
+        name = name.strip()
+        if not sep or name == "lo":
+            continue
+        fields = rest.split()
+        if len(fields) < 9:
+            continue
+        per[name] = (int(fields[0]), int(fields[8]))
+    return per
+
+
+def totals(per: dict[str, tuple[int, int]], interfaces: list[str] | None) -> tuple[int, int]:
+    if interfaces:
+        rx = sum(per[i][0] for i in interfaces if i in per)
+        tx = sum(per[i][1] for i in interfaces if i in per)
+        return rx, tx
+    return sum(v[0] for v in per.values()), sum(v[1] for v in per.values())
+
+
+def find_serial_port(explicit: str | None) -> str | None:
+    if explicit:
+        return explicit if os.path.exists(explicit) else None
+    env_port = os.environ.get("ESP_LED_PORT") or os.environ.get("ESP_ALERT_PORT")
+    if env_port and os.path.exists(env_port):
+        return env_port
+    by_id = sorted(glob.glob("/dev/serial/by-id/usb-Silicon_Labs_CP2102*"))
+    if by_id:
+        return os.path.realpath(by_id[0])
+    if os.path.exists("/dev/ttyUSB0"):
+        return "/dev/ttyUSB0"
+    return None
+
+
+class SerialLink:
+    """Keeps /dev/ttyUSB0 open so the ESP32 is not reset on every update."""
+
+    def __init__(self, explicit: str | None) -> None:
+        self.explicit = explicit
+        self.port: str | None = None
+        self.ser = None
+        self.next_attempt = 0.0
+
+    def _open(self) -> None:
+        port = find_serial_port(self.explicit)
+        if not port:
+            return
+        try:
+            import serial  # system python-pyserial
+        except ImportError:
+            return
+        try:
+            ser = serial.Serial()
+            ser.port = port
+            ser.baudrate = DEFAULT_BAUD
+            ser.timeout = 0.2
+            ser.write_timeout = 0.5
+            ser.dtr = False
+            ser.rts = False
+            ser.open()
+            try:
+                attrs = termios.tcgetattr(ser.fileno())
+                attrs[2] &= ~termios.HUPCL
+                termios.tcsetattr(ser.fileno(), termios.TCSANOW, attrs)
+            except termios.error:
+                pass
+            self.ser = ser
+            self.port = port
+        except Exception:
+            self.close()
+
+    def close(self) -> None:
+        if self.ser is not None:
+            try:
+                self.ser.close()
+            except Exception:
+                pass
+        self.ser = None
+        self.port = None
+
+    def send(self, mbps: float) -> bool:
+        now = time.monotonic()
+        if self.ser is None:
+            if now < self.next_attempt:
+                return False
+            self.next_attempt = now + 3.0
+            self._open()
+            if self.ser is None:
+                return False
+        try:
+            self.ser.write(f"RATE {mbps:.2f}\n".encode())
+            self.ser.flush()
+            return True
+        except Exception:
+            self.close()
+            self.next_attempt = time.monotonic() + 3.0
+            return False
+
+
+class HttpLink:
+    def __init__(self, host: str | None) -> None:
+        self.hosts = (host,) if host else DEFAULT_HOSTS
+        self.next_attempt = 0.0
+        self.last_ok: str | None = None
+
+    def send(self, mbps: float) -> bool:
+        now = time.monotonic()
+        if now < self.next_attempt:
+            return False
+        hosts = ([self.last_ok] if self.last_ok else []) + [h for h in self.hosts if h != self.last_ok]
+        for host in hosts:
+            try:
+                url = f"http://{host}/rate?mbps={mbps:.2f}"
+                with urllib.request.urlopen(url, timeout=0.5) as resp:
+                    resp.read()
+                self.last_ok = host
+                return True
+            except (urllib.error.URLError, TimeoutError, OSError):
+                continue
+        self.next_attempt = now + 5.0
+        return False
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        prog="net-led",
+        description="Show this computer's upload rate on the ESP32 attention LED.",
+    )
+    parser.add_argument("--interface", action="append", help="Limit to interface(s); default: all except lo")
+    parser.add_argument(
+        "--metric",
+        choices=["total", "up", "down"],
+        default="total",
+        help="What the LED follows: total bandwidth, upload, or download (default total)",
+    )
+    parser.add_argument("--interval", type=float, default=1.0, help="Sample period in seconds (default 1)")
+    parser.add_argument("--window", type=int, default=3, help="Smoothing window in samples (default 3)")
+    parser.add_argument("--port", default=None, help="ESP32 serial port (default: auto-detect)")
+    parser.add_argument("--host", default=None, help="ESP32 host for HTTP fallback (default: esp32-alert.local)")
+    parser.add_argument("--no-led", action="store_true", help="Only measure and print, do not drive the LED")
+    parser.add_argument("--once", action="store_true", help="Print the current rate for 2 seconds and exit")
+    parser.add_argument("-q", "--quiet", action="store_true", help="Do not print periodic status lines")
+    args = parser.parse_args()
+
+    if args.once:
+        prev = read_counters()
+        prev_rx, prev_tx = totals(prev, args.interface)
+        t0 = time.monotonic()
+        time.sleep(2.0)
+        cur = read_counters()
+        rx, tx = totals(cur, args.interface)
+        dt = max(1e-3, time.monotonic() - t0)
+        up = max(0.0, (tx - prev_tx) * 8.0 / dt / 1e6)
+        down = max(0.0, (rx - prev_rx) * 8.0 / dt / 1e6)
+        print(f"up {up:.2f} Mbps  down {down:.2f} Mbps  total {up + down:.2f} Mbps")
+        active = sorted(n for n in cur if cur[n] != prev.get(n))
+        if active:
+            print("active interfaces: " + ", ".join(active))
+        return 0
+
+    serial_link = SerialLink(args.port)
+    http_link = HttpLink(args.host)
+    prev = read_counters()
+    prev_rx, prev_tx = totals(prev, args.interface)
+    prev_t = time.monotonic()
+    up_hist: deque[float] = deque(maxlen=max(1, args.window))
+    down_hist: deque[float] = deque(maxlen=max(1, args.window))
+    last_report = 0.0
+
+    try:
+        while True:
+            time.sleep(args.interval)
+            now = time.monotonic()
+            cur = read_counters()
+            rx, tx = totals(cur, args.interface)
+            dt = max(1e-3, now - prev_t)
+            up = max(0.0, (tx - prev_tx) * 8.0 / dt / 1e6)
+            down = max(0.0, (rx - prev_rx) * 8.0 / dt / 1e6)
+            prev, prev_rx, prev_tx, prev_t = cur, rx, tx, now
+            up_hist.append(up)
+            down_hist.append(down)
+            up_avg = sum(up_hist) / len(up_hist)
+            down_avg = sum(down_hist) / len(down_hist)
+            if args.metric == "up":
+                metric = up_avg
+            elif args.metric == "down":
+                metric = down_avg
+            else:
+                metric = up_avg + down_avg
+
+            if not args.no_led:
+                if not serial_link.send(metric):
+                    http_link.send(metric)
+
+            if now - last_report >= 5.0:
+                last_report = now
+                if not args.quiet:
+                    target = serial_link.port or http_link.last_ok or "no ESP32"
+                    print(
+                        f"up {up_avg:6.2f}  down {down_avg:6.2f}  "
+                        f"total {up_avg + down_avg:6.2f} Mbps  -> {target}",
+                        flush=True,
+                    )
+    except KeyboardInterrupt:
+        pass
+    finally:
+        serial_link.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,5 @@
+*.o
+*.ko
+*.img
+*.cpio.gz
+out/

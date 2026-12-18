@@ -1,0 +1,120 @@
+#!/bin/busybox sh
+# b2q first-stage init: USB gadget console + network, then a root shell.
+BB=/bin/busybox
+log() { echo "$1" > /dev/pmsg0 2>/dev/null; echo "<6>$1" > /dev/kmsg 2>/dev/null; }
+
+$BB mount -t proc proc /proc
+$BB mount -t sysfs sysfs /sys
+$BB mount -t devtmpfs devtmpfs /dev
+$BB mkdir -p /dev/pts
+$BB mount -t devpts devpts /dev/pts
+$BB --install -s /bin 2>/dev/null
+$BB mkdir -p /sys/kernel/config
+$BB mount -t configfs none /sys/kernel/config
+log "b2q-init: mounts done"
+
+log "b2q-init: pstore ready (builtin)"
+
+for mod in gpi pwrseq-qcom-wcn pci-pwrctrl-pwrseq i2c-qcom-geni phy-qcom-qmp-combo qrtr-mhi qrtr-smd ath11k_pci hci_uart btrfs; do
+    $BB modprobe "$mod" 2>/dev/null
+    log "b2q-init: modprobe $mod rc=$?"
+done
+
+/bin/gpio_off --off >/dev/null 2>&1 &
+log "b2q-init: gpio_off started"
+
+/bin/max77705_muic_usb 2>&1 | while read l; do log "b2q-muic: $l"; done
+
+G=/sys/kernel/config/usb_gadget/b2q
+$BB mkdir -p $G
+cd $G || exec $BB sh
+
+echo 0x1d6b > idVendor
+echo 0x0104 > idProduct
+echo 0x0100 > bcdDevice
+echo 0x0200 > bcdUSB
+$BB mkdir -p strings/0x409
+echo "R5CT62NNN2A" > strings/0x409/serialnumber
+echo "Samsung" > strings/0x409/manufacturer
+echo "Flip3 headless" > strings/0x409/product
+$BB mkdir -p configs/c.1/strings/0x409
+echo "acm+ncm" > configs/c.1/strings/0x409/configuration
+$BB mkdir -p functions/acm.usb0
+$BB mkdir -p functions/ncm.usb0
+$BB ln -s functions/acm.usb0 configs/c.1/
+$BB ln -s functions/ncm.usb0 configs/c.1/
+
+j=0
+UDC=""
+while [ -z "$UDC" ] && [ $j -lt 25 ]; do
+    UDC=$($BB ls /sys/class/udc 2>/dev/null | $BB head -1)
+    [ -n "$UDC" ] || $BB sleep 0.2
+    j=$((j+1))
+done
+if [ -n "$UDC" ]; then
+    echo "$UDC" > UDC
+fi
+log "b2q-init: UDC=${UDC:-none} bind rc=$?"
+
+$BB mkdir -p /sys/kernel/debug
+$BB mount -t debugfs none /sys/kernel/debug 2>/dev/null
+$BB sleep 3
+log "b2q-init: udc_state=$($BB cat /sys/class/udc/$UDC/state 2>/dev/null) speed=$($BB cat /sys/class/udc/$UDC/current_speed 2>/dev/null)"
+$BB grep -E 'DCTL|DSTS|GSTS|GUSB2PHYCFG|GUSB3PIPECTL|DCFG' /sys/kernel/debug/usb/$UDC/regdump 2>/dev/null | while read l; do log "b2q-reg: $l"; done
+log "b2q-diag: i2c=$($BB ls /sys/bus/i2c/devices 2>/dev/null | $BB tr '\n' ' ')"
+log "b2q-diag: psu=$($BB ls /sys/class/power_supply 2>/dev/null | $BB tr '\n' ' ')"
+log "b2q-diag: pci=$($BB ls /sys/bus/pci/devices 2>/dev/null | $BB tr '\n' ' ')"
+log "b2q-diag: net=$($BB ip -o link 2>/dev/null | $BB awk -F: '{print $2}' | $BB tr '\n' ' ')"
+log "b2q-diag: bt=$($BB ls /sys/class/bluetooth 2>/dev/null | $BB tr '\n' ' ')"
+log "b2q-diag: ttyHS=$($BB ls /dev/ttyHS* 2>/dev/null | $BB tr '\n' ' ')"
+log "b2q-diag: deferred=$($BB cat /sys/kernel/debug/devices_deferred 2>/dev/null | $BB tr '\n' ';')"
+/bin/i2c_peek /dev/i2c-1 0x25 2>/dev/null | while read l; do log "b2q-i2c25: $l"; done
+$BB dmesg | $BB grep -iE 'max77705|ath11k|pci|qmp|dwc3|hci_uart|bluetooth|i2c_geni' | $BB head -n 40 | while read l; do log "b2q-dmesg: $l"; done
+
+i=0
+while [ ! -c /dev/ttyGS0 ] && [ $i -lt 100 ]; do
+    $BB sleep 0.2
+    i=$((i+1))
+done
+log "b2q-init: ttyGS0=$([ -c /dev/ttyGS0 ] && echo present || echo missing)"
+
+$BB ip link set usb0 up 2>/dev/null
+$BB ip addr add 172.16.42.1/24 dev usb0 2>/dev/null
+
+# Try mounting persistent Alpine btrfs rootfs on /dev/sda36
+$BB mkdir -p /newroot
+k=0
+while [ ! -b /dev/sda36 ] && [ $k -lt 25 ]; do
+    $BB sleep 0.2
+    k=$((k+1))
+done
+if [ -b /dev/sda36 ] && $BB mount -t btrfs -o compress=zstd,noatime /dev/sda36 /newroot 2>/dev/null; then
+    if [ -x /newroot/sbin/init ]; then
+        log "b2q-init: switching root to /dev/sda36"
+        $BB umount /sys/kernel/debug 2>/dev/null
+        $BB umount /sys/kernel/config 2>/dev/null
+        $BB umount /dev/pts 2>/dev/null
+        $BB umount /sys 2>/dev/null
+        $BB umount /proc 2>/dev/null
+        $BB umount /dev 2>/dev/null
+        exec $BB switch_root /newroot /sbin/init
+    fi
+    $BB umount /newroot 2>/dev/null
+fi
+log "b2q-init: switch_root failed or skipped, falling back to initramfs shell"
+
+$BB ln -sf /bin/busybox /bin/sh 2>/dev/null
+/usr/sbin/sshd -E /tmp/sshd.log 2>/dev/null
+log "b2q-init: sshd rc=$?"
+if [ -s /tmp/sshd.log ]; then
+    $BB cat /tmp/sshd.log | while read l; do log "b2q-sshd: $l"; done
+fi
+
+if [ -c /dev/ttyGS0 ]; then
+    echo "b2q initramfs up: $($BB uname -a)" > /dev/ttyGS0
+    echo "usb0: $($BB ip -o addr show usb0 2>/dev/null)" > /dev/ttyGS0
+    (while true; do $BB setsid cttyhack sh </dev/ttyGS0 >/dev/ttyGS0 2>&1; $BB sleep 1; done) &
+fi
+
+# Keep PID 1 alive.
+while true; do $BB sleep 3600; done
