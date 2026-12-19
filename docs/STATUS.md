@@ -41,6 +41,15 @@ Consolidated from all bring-up threads: headless Linux on the Galaxy Z Flip3 (`b
 4. **postmarketOS packaging:** package drafts exist; `pmbootstrap` build not yet completed. See `PACKAGING_PROMPT.md`.
 5. **Prebuilt initramfs tools:** `gpio_off`, `i2c_peek`, `max77705_muic_usb` source files were lost; only binaries are kept in `prebuilt/`. Recover or rewrite them if they need changes.
 
+## postmarketOS boot: root cause found (2026-12-19)
+
+- **Symptom:** after flashing pmOS boot/vendor_boot, the phone rebooted instantly, no USB enumeration.
+- **Root cause:** `/init_2nd.sh` in the pmOS initramfs was mode `644`, while `/init` is `755`. `init.sh` runs `exec /init_2nd.sh`, which fails with `EACCES`; PID 1 exits with code 126 and the kernel panics (`Attempted to kill init! exitcode=0x00007e00`).
+- **How it was found:** `pstore`/`ramoops` (`/var/lib/systemd/pstore/console-ramoops-0` after booting the working hybrid image) contains the full panic log from the failed boot.
+- **Fix:** `chmod 755 /usr/share/initramfs/init_2nd.sh` (it is packaged 644), then `mkinitfs -d /boot`. Verified the regenerated vendor_boot ramdisk now has `init` and `init_2nd.sh` at `755` with a valid `#!/bin/busybox ash` shebang.
+- Earlier attempts also showed the pmOS initramfs needed the b2q modules (`phy-qcom-qmp-combo`, `gpi`, `i2c-qcom-geni`, `btrfs` + deps) and `pmos.root=/dev/sda36 pmos.rootfsopts=subvol=@pmos`; those are already in the current image (`/etc/mkinitfs/modules-extra/b2q`, `/etc/deviceinfo`, `/etc/fstab`).
+- Prepared native boot images: `/home/cj/flip3-scratch/out/b2q-pmos/native-fixed/{boot.img,vendor_boot.img}` (proven 45 MB kernel + fixed pmOS initramfs). Not yet flashed.
+
 ## Boot/initramfs notes
 
 - `init` loads `gpi pwrseq-qcom-wcn pci-pwrctrl-pwrseq i2c-qcom-geni phy-qcom-qmp-combo qrtr-mhi qrtr-smd ath11k_pci hci_uart btrfs`, starts `gpio_off --off`, sets up the ACM+NCM gadget, configures `usb0` as `172.16.42.1/24`, and `switch_root`s to `/dev/sda36`.
