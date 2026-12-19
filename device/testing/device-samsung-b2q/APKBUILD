@@ -8,6 +8,7 @@ license="MIT"
 arch="aarch64"
 options="!check !archcheck"
 depends="
+	android-tools
 	linux-samsung-b2q
 	mkbootimg
 	postmarketos-base

@@ -45,6 +45,9 @@ prepare() {
 	# b2q-support.patch is relative to the kernel tree root, which is one
 	# level below $srcdir because the tarball has a $_kerneldir/ prefix.
 	patch -p1 -d "$srcdir/$_kerneldir" -i "$srcdir/b2q-support.patch"
+	# Out-of-tree build directory (abuild's $builddir is not created for us
+	# because the source tarball unpacks to a different top-level name).
+	mkdir -p "$builddir"
 	cp "$srcdir/$_config" "$builddir/.config"
 }
 
@@ -68,13 +71,18 @@ package() {
 		"$pkgdir/boot/vmlinuz"
 
 	make -C "$srcdir/$_kerneldir" O="$builddir" ARCH="$_carch" \
-		INSTALL_MOD_PATH="$pkgdir" \
+		INSTALL_MOD_PATH="$pkgdir/usr" \
 		INSTALL_MOD_STRIP=1 \
 		modules_install
+	rm -f "$pkgdir"/usr/lib/modules/*/build "$pkgdir"/usr/lib/modules/*/source
 
 	make -C "$srcdir/$_kerneldir" O="$builddir" ARCH="$_carch" \
 		INSTALL_DTBS_PATH="$pkgdir/boot/dtbs" \
 		dtbs_install
+
+	# postmarketos-mkinitfs finds the kernel flavor through this file.
+	install -Dm644 "$builddir/include/config/kernel.release" \
+		"$pkgdir/usr/share/kernel/$_flavor/kernel.release"
 }
 
 sha512sums="
