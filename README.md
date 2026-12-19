@@ -2,6 +2,8 @@
 
 Samsung Galaxy Z Flip3 5G (`b2q`, SM-F711B, SM8350) running **mainline Linux + Alpine**, packaged for **postmarketOS**.
 
+> **Personal use only.** This work was produced with generative-AI tools and is **not** intended for contribution to Nura/postmarketOS, whose AI policy forbids AI-created contributions. It is kept for running and updating the device ourselves.
+
 This repository is the consolidated, cleaned-up source of truth from the whole bring-up effort: kernel support, board device trees, working kernel config, boot/initramfs tooling, and the postmarketOS `pmaports` packages.
 
 ## Device
