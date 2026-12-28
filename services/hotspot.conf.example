@@ -1,0 +1,11 @@
+# b2q hotspot settings template (copy to /etc/b2q/hotspot.conf with mode 0600)
+SSID=Flip3-Hotspot
+PSK=CHANGE_ME_STRONG_PASSWORD
+AP_IF=ap0
+STA_IF=wlp1s0
+PHY=phy0
+AP_CIDR=192.168.50.1/24
+AP_NET=192.168.50.0/24
+# Channel used when the station interface is not connected. When the STA is
+# connected the AP follows the STA channel (required for concurrent AP+STA).
+DEFAULT_CHANNEL=1

@@ -1,0 +1,79 @@
+--- a/drivers/power/supply/max77705_charger.c	2026-12-20 18:21:34.764936919 +0530
++++ b/drivers/power/supply/max77705_charger.c	2026-12-20 18:21:53.531949013 +0530
+@@ -108,8 +108,16 @@
+ 	int rv;
+ 
+ 	rv = regmap_field_write(chg->rfield[MAX77705_CHG_EN], 1);
+-	if (rv)
++	if (rv) {
+ 		dev_err(chg->dev, "unable to enable the charger: %d\n", rv);
++		return rv;
++	}
++
++	/* CHG_CNFG_00 bit 0 is the real charger enable; bit 2 (BUCK) stays set. */
++	rv = regmap_update_bits(chg->regmap, MAX77705_CHG_REG_CNFG_00,
++				MAX77705_CHG_MASK, MAX77705_CHG_MASK);
++	if (rv)
++		dev_err(chg->dev, "unable to enable charging: %d\n", rv);
+ 
+ 	return rv;
+ }
+@@ -122,6 +130,11 @@
+ 	rv = regmap_field_write(chg->rfield[MAX77705_CHG_EN], MAX77705_CHG_DISABLE);
+ 	if (rv)
+ 		dev_err(chg->dev, "unable to disable the charger: %d\n", rv);
++
++	rv = regmap_update_bits(chg->regmap, MAX77705_CHG_REG_CNFG_00,
++				MAX77705_CHG_MASK, 0);
++	if (rv)
++		dev_err(chg->dev, "unable to stop charging: %d\n", rv);
+ }
+ 
+ static int max77705_get_online(struct regmap *regmap, int *val)
+@@ -171,12 +184,29 @@
+ 	return 0;
+ }
+ 
++static int max77705_get_charge_enable(struct max77705_charger_data *chg,
++				      unsigned int *en)
++{
++	unsigned int reg;
++	int ret;
++
++	ret = regmap_read(chg->regmap, MAX77705_CHG_REG_CNFG_00, &reg);
++	if (ret)
++		return ret;
++
++	*en = !!(reg & MAX77705_CHG_MASK);
++	return 0;
++}
++
+ static int max77705_get_charge_type(struct max77705_charger_data *chg, int *val)
+ {
+ 	struct regmap *regmap = chg->regmap;
+ 	unsigned int reg_data, chg_en;
++	int ret;
+ 
+-	regmap_field_read(chg->rfield[MAX77705_CHG_EN], &chg_en);
++	ret = max77705_get_charge_enable(chg, &chg_en);
++	if (ret)
++		return ret;
+ 	if (!chg_en) {
+ 		*val = POWER_SUPPLY_CHARGE_TYPE_NONE;
+ 		return 0;
+@@ -203,10 +233,13 @@
+ {
+ 	struct regmap *regmap = chg->regmap;
+ 	unsigned int reg_data, chg_en;
++	int ret;
+ 
+-	regmap_field_read(chg->rfield[MAX77705_CHG_EN], &chg_en);
++	ret = max77705_get_charge_enable(chg, &chg_en);
++	if (ret)
++		return ret;
+ 	if (!chg_en) {
+-		*val = POWER_SUPPLY_CHARGE_TYPE_NONE;
++		*val = POWER_SUPPLY_STATUS_NOT_CHARGING;
+ 		return 0;
+ 	}
+ 

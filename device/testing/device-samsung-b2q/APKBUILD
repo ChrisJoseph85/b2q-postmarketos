@@ -1,0 +1,29 @@
+# Reference: <https://postmarketos.org/devicepkg>
+pkgname=device-samsung-b2q
+pkgdesc="Samsung Galaxy Z Flip3 5G"
+pkgver=0.1
+pkgrel=0
+url="https://postmarketos.org"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck"
+depends="
+	android-tools
+	linux-samsung-b2q
+	mkbootimg
+	postmarketos-base
+"
+makedepends="devicepkg-dev"
+source="deviceinfo"
+
+build() {
+	devicepkg_build "$startdir" "$pkgname"
+}
+
+package() {
+	devicepkg_package "$startdir" "$pkgname"
+}
+
+sha512sums="
+57fa6016ba4eccce958c4555b540ddc195de2294e433e64f907925dbb65f86bfed23dfd679f1d65af388a83c4f1c21de0c40b2662fd44bc2a449d952f8a9f762  deviceinfo
+"

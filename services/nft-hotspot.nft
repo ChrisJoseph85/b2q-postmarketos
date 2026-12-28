@@ -1,0 +1,11 @@
+# Allow DHCP, DNS, SSH, Control Tower (8766), and flip-net (8767) from hotspot clients on ap0.
+table inet filter {
+    chain input {
+        iifname "ap0" udp dport 67 accept comment "Hotspot DHCP"
+        iifname "ap0" udp dport 53 accept comment "Hotspot DNS (UDP)"
+        iifname "ap0" tcp dport 53 accept comment "Hotspot DNS (TCP)"
+        iifname "ap0" tcp dport 22 accept comment "Hotspot SSH"
+        iifname "ap0" tcp dport 8766 accept comment "Control Tower API/UI"
+        iifname "ap0" tcp dport 8767 accept comment "flip-net API/UI"
+    }
+}

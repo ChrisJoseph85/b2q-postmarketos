@@ -1,0 +1,12 @@
+[Unit]
+Description=Flip3 power policy (hotspot always on, low power 10 min after unplug)
+After=b2q-hotspot.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/b2q-power-policy
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

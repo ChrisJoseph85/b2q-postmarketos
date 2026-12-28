@@ -1,0 +1,38 @@
+--- a/b2q-charge-limit	2026-12-20 18:21:34.767040255 +0530
++++ b/b2q-charge-limit	2026-12-20 18:22:01.501473935 +0530
+@@ -14,6 +14,14 @@
+ 
+ log() { echo "b2q-charge-limit: $*"; }
+ 
++# Write the limit and read it back. The kernel reports 100 for any nonzero
++# threshold, so only 0 and 100 are ever written here.
++set_limit() {
++	printf '%s\n' "$1" > "$CONTROL" 2>/dev/null || return 1
++	now=$(cat "$CONTROL" 2>/dev/null) || return 1
++	[ "$now" = "$1" ]
++}
++
+ while :; do
+ 	cap=$(cat "$CAPACITY" 2>/dev/null) || cap=
+ 	cur=$(cat "$CONTROL" 2>/dev/null) || cur=
+@@ -22,16 +30,16 @@
+ 	case "$cur" in ''|*[!0-9]*) sleep "$INTERVAL"; continue ;; esac
+ 
+ 	if [ "$cap" -ge "$HIGH" ] && [ "$cur" -ne 0 ]; then
+-		if echo 0 > "$CONTROL" 2>/dev/null; then
++		if set_limit 0; then
+ 			log "capacity ${cap}% >= ${HIGH}%: charging stopped"
+ 		else
+-			log "failed to stop charging at ${cap}%"
++			log "failed to stop charging at ${cap}% (control=${cur})"
+ 		fi
+ 	elif [ "$cap" -le "$LOW" ] && [ "$cur" -eq 0 ]; then
+-		if echo 100 > "$CONTROL" 2>/dev/null; then
++		if set_limit 100; then
+ 			log "capacity ${cap}% <= ${LOW}%: charging resumed"
+ 		else
+-			log "failed to resume charging at ${cap}%"
++			log "failed to resume charging at ${cap}% (control=${cur})"
+ 		fi
+ 	fi
+ 

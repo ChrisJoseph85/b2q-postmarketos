@@ -1,0 +1,1188 @@
+diff --git i/arch/arm64/boot/dts/qcom/Makefile w/arch/arm64/boot/dts/qcom/Makefile
+index 88230c4e0..a901dbe4e 100644
+--- i/arch/arm64/boot/dts/qcom/Makefile
++++ w/arch/arm64/boot/dts/qcom/Makefile
+@@ -420,6 +420,8 @@ dtb-$(CONFIG_ARCH_QCOM)	+= sm8250-xiaomi-pipa.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-hdk.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-microsoft-surface-duo2.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-mtp.dtb
++dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-samsung-b2q.dtb
++dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-samsung-b2q-full.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-sony-xperia-sagami-pdx214.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-sony-xperia-sagami-pdx215.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8450-hdk.dtb
+diff --git i/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q-full.dts w/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q-full.dts
+new file mode 100644
+index 000000000..895b614e0
+--- /dev/null
++++ w/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q-full.dts
+@@ -0,0 +1,385 @@
++// SPDX-License-Identifier: BSD-3-Clause
++/*
++ * Samsung Galaxy Z Flip3 (SM-F711B) - SM8350 "b2q" (full peripherals)
++ *
++ * Extends sm8350-samsung-b2q.dts with:
++ *  - Wi-Fi: QCA6390 / WCN685x on PCIe0 (ath11k_pci)
++ *  - Bluetooth: qcom,wcn6855-bt on uart18 sharing qca6390_pmu LDOs
++ *  - Audio / Mic: LPASS LPI DMIC01/23/45 pinmux + CS35L41 stereo amps on i2c5
++ */
++
++#include "sm8350-samsung-b2q.dts"
++#include "sm8350-samsung-b2q-wifi.dtsi"
++
++/ {
++	aliases {
++		serial0 = &uart18;
++	};
++};
++
++/* ----------------------------------------------------- Bluetooth (QCA6490) */
++&tlmm {
++	qup_uart18_ctsrx: qup-uart18-ctsrx-state {
++		pins = "gpio68", "gpio71";
++		function = "qup18";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	qup_uart18_rts: qup-uart18-rts-state {
++		pins = "gpio69";
++		function = "qup18";
++		drive-strength = <2>;
++		bias-pull-down;
++	};
++
++	qup_uart18_tx: qup-uart18-tx-state {
++		pins = "gpio70";
++		function = "qup18";
++		drive-strength = <2>;
++		bias-pull-up;
++	};
++
++	pri_mi2s_active: pri-mi2s-active-state {
++		sck-pins {
++			pins = "gpio125";
++			function = "mi2s0_sck";
++			drive-strength = <8>;
++			bias-disable;
++		};
++
++		data0-pins {
++			pins = "gpio126";
++			function = "mi2s0_data0";
++			drive-strength = <8>;
++			bias-disable;
++		};
++
++		data1-pins {
++			pins = "gpio127";
++			function = "mi2s0_data1";
++			drive-strength = <8>;
++			bias-disable;
++		};
++
++		ws-pins {
++			pins = "gpio128";
++			function = "mi2s0_ws";
++			drive-strength = <8>;
++			bias-disable;
++		};
++	};
++};
++
++&gpi_dma2 {
++	status = "okay";
++};
++
++&qupv3_id_2 {
++	status = "okay";
++};
++
++&uart18 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&qup_uart18_ctsrx>, <&qup_uart18_rts>, <&qup_uart18_tx>;
++	status = "okay";
++
++	bluetooth: bluetooth {
++		compatible = "qcom,qca6390-bt";
++		firmware-name = "hpnv20.bin", "htbtfw20.tlv";
++
++		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
++		vddaon-supply = <&vreg_pmu_aon_0p59>;
++		vddwlcx-supply = <&vreg_pmu_wlcx_0p8>;
++		vddwlmx-supply = <&vreg_pmu_wlmx_0p85>;
++		vddbtcmx-supply = <&vreg_pmu_btcmx_0p85>;
++		vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
++		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
++		vddrfa1p7-supply = <&vreg_pmu_rfa_1p7>;
++	};
++};
++
++/* ------------------------------------------- Audio / DMIC / CS35L41 amps */
++&pil_adsp_mem {
++	reg = <0x0 0x85200000 0x0 0x3000000>;
++};
++
++&pil_camera_mem {
++	reg = <0x0 0x9b800000 0x0 0x500000>;
++};
++
++&pil_video_mem {
++	reg = <0x0 0x9bd00000 0x0 0x500000>;
++};
++
++&pil_cvp_mem {
++	reg = <0x0 0x9c200000 0x0 0x500000>;
++};
++
++&pil_slpi_mem {
++	reg = <0x0 0x9c700000 0x0 0x1600000>;
++};
++
++&adsp {
++	status = "okay";
++	firmware-name = "qcom/sm8350/adsp.mdt";
++};
++
++&q6afecc {
++	status = "okay";
++};
++
++&q6afedai {
++	dai@16 {
++		reg = <PRIMARY_MI2S_RX>;
++		qcom,sd-lines = <1>;
++	};
++};
++
++/* Reclaim 256 MiB pil_modem_mem (0x8b800000); modem is unused. */
++&mpss {
++	/delete-property/ memory-region;
++};
++
++&reserved_memory {
++	/delete-node/ memory@8b800000;
++};
++
++/ {
++	sound: sound {
++		compatible = "qcom,sm8250-sndcard";
++		model = "Samsung-Galaxy-Z-Flip3-b2q";
++		pinctrl-names = "default";
++		pinctrl-0 = <&pri_mi2s_active>;
++
++		mm1-dai-link {
++			link-name = "MultiMedia1";
++			cpu {
++				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA1>;
++			};
++		};
++
++		speaker-dai-link {
++			link-name = "Primary MI2S Playback";
++			cpu {
++				sound-dai = <&q6afedai PRIMARY_MI2S_RX>;
++			};
++			platform {
++				sound-dai = <&q6routing>;
++			};
++			codec {
++				sound-dai = <&cs35l41_r 0>, <&cs35l41_l 0>;
++			};
++		};
++
++		va-dai-link {
++			link-name = "VA Capture";
++			cpu {
++				sound-dai = <&q6afedai VA_CODEC_DMA_TX_0>;
++			};
++			platform {
++				sound-dai = <&q6routing>;
++			};
++			codec {
++				sound-dai = <&vamacro 0>;
++			};
++		};
++
++		tx-dai-link {
++			link-name = "TX Capture";
++			cpu {
++				sound-dai = <&q6afedai TX_CODEC_DMA_TX_3>;
++			};
++			platform {
++				sound-dai = <&q6routing>;
++			};
++			codec {
++				sound-dai = <&txmacro 0>;
++			};
++		};
++	};
++
++	cs35l41_vreg: regulator-cs35l41 {
++		compatible = "regulator-fixed";
++		regulator-name = "cs35l41_vreg";
++		regulator-min-microvolt = <1800000>;
++		regulator-max-microvolt = <1800000>;
++		regulator-always-on;
++	};
++};
++
++&soc {
++	vamacro: codec@3370000 {
++		compatible = "qcom,sm8250-lpass-va-macro";
++		reg = <0 0x03370000 0 0x1000>;
++		clocks = <&q6afecc LPASS_CLK_ID_VA_CORE_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_HW_MACRO_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_HW_DCODEC_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
++		clock-names = "mclk", "macro", "dcodec";
++		pinctrl-names = "default";
++		pinctrl-0 = <&dmic01_active>, <&dmic23_active>, <&dmic45_active>;
++		vdd-micb-supply = <&vreg_s10b_1p8>;
++		qcom,dmic-sample-rate = <2400000>;
++		#clock-cells = <0>;
++		clock-output-names = "fsgen";
++		#sound-dai-cells = <1>;
++	};
++
++	txmacro: codec@3220000 {
++		compatible = "qcom,sm8250-lpass-tx-macro";
++		reg = <0 0x03220000 0 0x1000>;
++		clocks = <&q6afecc LPASS_CLK_ID_TX_CORE_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_CLK_ID_TX_CORE_NPL_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_HW_MACRO_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_HW_DCODEC_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&vamacro>;
++		clock-names = "mclk", "npl", "macro", "dcodec", "fsgen";
++		qcom,dmic-sample-rate = <2400000>;
++		#clock-cells = <0>;
++		clock-output-names = "mclk";
++		#sound-dai-cells = <1>;
++	};
++};
++
++&lpass_tlmm {
++	dmic01_active: dmic01-active-state {
++		clk-pins {
++			pins = "gpio6";
++			function = "dmic1_clk";
++			drive-strength = <2>;
++			output-high;
++		};
++		data-pins {
++			pins = "gpio7";
++			function = "dmic1_data";
++			drive-strength = <2>;
++			input-enable;
++		};
++	};
++
++	dmic01_sleep: dmic01-sleep-state {
++		clk-pins {
++			pins = "gpio6";
++			function = "dmic1_clk";
++			drive-strength = <2>;
++			bias-disable;
++			output-low;
++		};
++		data-pins {
++			pins = "gpio7";
++			function = "dmic1_data";
++			drive-strength = <2>;
++			input-enable;
++		};
++	};
++
++	dmic23_active: dmic23-active-state {
++		clk-pins {
++			pins = "gpio8";
++			function = "dmic2_clk";
++			drive-strength = <2>;
++			output-high;
++		};
++		data-pins {
++			pins = "gpio9";
++			function = "dmic2_data";
++			drive-strength = <2>;
++			input-enable;
++		};
++	};
++
++	dmic23_sleep: dmic23-sleep-state {
++		clk-pins {
++			pins = "gpio8";
++			function = "dmic2_clk";
++			drive-strength = <2>;
++			bias-disable;
++			output-low;
++		};
++		data-pins {
++			pins = "gpio9";
++			function = "dmic2_data";
++			drive-strength = <2>;
++			input-enable;
++		};
++	};
++
++	dmic45_active: dmic45-active-state {
++		clk-pins {
++			pins = "gpio12";
++			function = "dmic3_clk";
++			drive-strength = <2>;
++			output-high;
++		};
++		data-pins {
++			pins = "gpio13";
++			function = "dmic3_data";
++			drive-strength = <2>;
++			input-enable;
++		};
++	};
++
++	dmic45_sleep: dmic45-sleep-state {
++		clk-pins {
++			pins = "gpio12";
++			function = "dmic3_clk";
++			drive-strength = <2>;
++			bias-disable;
++			output-low;
++		};
++		data-pins {
++			pins = "gpio13";
++			function = "dmic3_data";
++			drive-strength = <2>;
++			input-enable;
++		};
++	};
++};
++
++&i2c5 {
++	status = "okay";
++	clock-frequency = <1000000>;
++
++	cs35l41_r: speaker-amp@40 {
++		compatible = "cirrus,cs35l41";
++		reg = <0x40>;
++		#sound-dai-cells = <1>;
++
++		interrupt-parent = <&tlmm>;
++		interrupts = <26 IRQ_TYPE_LEVEL_LOW>;
++		reset-gpios = <&tlmm 93 GPIO_ACTIVE_HIGH>;
++
++		VA-supply = <&cs35l41_vreg>;
++		VP-supply = <&cs35l41_vreg>;
++
++		cirrus,right-channel-amp;
++		sound-name-prefix = "Right";
++		cirrus,boost-ind-nanohenry = <1000>;
++		cirrus,boost-cap-microfarad = <15>;
++		cirrus,boost-peak-milliamp = <4100>;
++		cirrus,asp-sdout-hiz = <3>;
++		cirrus,gpio2-src-select = <2>;
++		cirrus,gpio2-output-enable;
++	};
++
++	cs35l41_l: speaker-amp@41 {
++		compatible = "cirrus,cs35l41";
++		reg = <0x41>;
++		#sound-dai-cells = <1>;
++
++		interrupt-parent = <&tlmm>;
++		interrupts = <26 IRQ_TYPE_LEVEL_LOW>;
++		reset-gpios = <&tlmm 97 GPIO_ACTIVE_HIGH>;
++
++		VA-supply = <&cs35l41_vreg>;
++		VP-supply = <&cs35l41_vreg>;
++		sound-name-prefix = "Left";
++
++		cirrus,boost-ind-nanohenry = <1000>;
++		cirrus,boost-cap-microfarad = <15>;
++		cirrus,boost-peak-milliamp = <4100>;
++		cirrus,asp-sdout-hiz = <3>;
++		cirrus,gpio2-src-select = <2>;
++		cirrus,gpio2-output-enable;
++	};
++};
+diff --git i/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q-reserved.dtsi w/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q-reserved.dtsi
+new file mode 100644
+index 000000000..58b6d92d6
+--- /dev/null
++++ w/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q-reserved.dtsi
+@@ -0,0 +1,85 @@
++// SPDX-License-Identifier: BSD-3-Clause
++//
++// Samsung firmware/TZ carve-outs from the live bootloader FDT
++// (/sys/firmware/fdt, pulled 2026-12-16). Reserved so the kernel never
++// maps or allocates over protected memory. Overlaps with the mainline
++// set are intentional and harmless.
++
++&reserved_memory {
++	sec_debug_rdx_bootdev: sec_debug_rdx_bootdev {
++		reg = <0x1 0x0 0x0 0xad00000>;
++	};
++
++	/* Samsung secure-world / bootloader owned regions (stock FDT). */
++	tima_region: tima_region@b0100000 {
++		reg = <0x0 0xb0100000 0x0 0x100000>;
++		no-map;
++	};
++
++	uh_heap_region: uh_heap_region@b0200000 {
++		reg = <0x0 0xb0200000 0x0 0x200000>;
++		no-map;
++	};
++
++	uh_guest_region: uh_guest_region@b0400000 {
++		reg = <0x0 0xb0400000 0x0 0x1400000>;
++		no-map;
++	};
++
++	hdm_region: hdm_region@9fb00000 {
++		reg = <0x0 0x9fb00000 0x0 0x1000>;
++		no-map;
++	};
++
++	kaslr_region: kaslr_region@a0001000 {
++		reg = <0x0 0xa0001000 0x0 0x1000>;
++		no-map;
++	};
++
++
++	splash_memory: splash_region@e4000000 {
++		reg = <0x0 0xe4000000 0x0 0x2300000>;
++		no-map;
++	};
++
++	dfps_data_region: dfps_data_region@e6300000 {
++		reg = <0x0 0xe6300000 0x0 0x100000>;
++		no-map;
++	};
++
++	sec_debug_region: sec_debug_region@f0000000 {
++		reg = <0x0 0xf0000000 0x0 0x900000>;
++		no-map;
++	};
++
++	ss_plog_region: ss_plog@f0900000 {
++		reg = <0x0 0xf0900000 0x0 0x200000>;
++		no-map;
++	};
++
++	/* Subsystem firmware regions (stock addresses; mainline's differ). */
++	pil_spss_region: pil_spss_region@8b51c000 {
++		reg = <0x0 0x8b51c000 0x0 0x100000>;
++		no-map;
++	};
++
++	pil_camera_region: pil_camera_region@9b800000 {
++		reg = <0x0 0x9b800000 0x0 0x500000>;
++		no-map;
++	};
++
++	pil_video_region: pil_video_region@9bd00000 {
++		reg = <0x0 0x9bd00000 0x0 0x500000>;
++		no-map;
++	};
++
++	pil_cvp_region: pil_cvp_region@9c200000 {
++		reg = <0x0 0x9c200000 0x0 0x500000>;
++		no-map;
++	};
++
++	pil_slpi_region: pil_slpi_region@9c700000 {
++		reg = <0x0 0x9c700000 0x0 0x1600000>;
++		no-map;
++	};
++};
+diff --git i/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q-wifi.dtsi w/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q-wifi.dtsi
+new file mode 100644
+index 000000000..efda1cbd1
+--- /dev/null
++++ w/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q-wifi.dtsi
+@@ -0,0 +1,175 @@
++// SPDX-License-Identifier: BSD-3-Clause
++/*
++ * b2q (Galaxy Z Flip3, SM-F711B) - QCA6390 Wi-Fi on PCIe0 (mainline)
++ *
++ * Designed to be included at the end of arch/arm64/boot/dts/qcom/sm8350-samsung-b2q.dts
++ * (which already defines vreg_s11b_0p95, vreg_s12b_1p25, vreg_s1c_1p86,
++ * vreg_l5b_0p88, and vreg_l6b_1p2).  This fragment also adds the missing
++ * vreg_s10b_1p8 (PM8350 SMPS10) under &apps_rsc/regulators-0; when folding
++ * into sm8350-samsung-b2q.dts, move vreg_s10b_1p8 directly into regulators-0.
++ */
++
++#include <dt-bindings/gpio/gpio.h>
++
++/ {
++	qca6390_pmu: qca6390-pmu {
++		compatible = "qcom,qca6390-pmu";
++
++		pinctrl-names = "default";
++		pinctrl-0 = <&wlan_en_state>, <&bt_en_state>, <&wlan_fem_sel_state>;
++
++		vddio-supply = <&vreg_s10b_1p8>;
++		vddaon-supply = <&vreg_s11b_0p95>;
++		vddpmu-supply = <&vreg_s11b_0p95>;
++		vddrfa0p95-supply = <&vreg_s11b_0p95>;
++		vddrfa1p3-supply = <&vreg_s12b_1p25>;
++		vddrfa1p9-supply = <&vreg_s1c_1p86>;
++		vddpcie1p3-supply = <&vreg_s12b_1p25>;
++		vddpcie1p9-supply = <&vreg_s1c_1p86>;
++
++		wlan-enable-gpios = <&tlmm 64 GPIO_ACTIVE_HIGH>;
++		bt-enable-gpios = <&tlmm 65 GPIO_ACTIVE_HIGH>;
++		/*
++		 * Note: stock cnss leaves qcom,sw-ctrl-gpio empty and bt_qca6490
++		 * uses gpio27 (not gpio153, which is wireless charger wpc_en on b2q).
++		 * pwrseq-qcom-wcn does not consume swctrl-gpios, so omit it.
++		 */
++
++		regulators {
++			vreg_pmu_rfa_cmn: ldo0 {
++				regulator-name = "vreg_pmu_rfa_cmn";
++			};
++
++			vreg_pmu_aon_0p59: ldo1 {
++				regulator-name = "vreg_pmu_aon_0p59";
++			};
++
++			vreg_pmu_wlcx_0p8: ldo2 {
++				regulator-name = "vreg_pmu_wlcx_0p8";
++			};
++
++			vreg_pmu_wlmx_0p85: ldo3 {
++				regulator-name = "vreg_pmu_wlmx_0p85";
++			};
++
++			vreg_pmu_btcmx_0p85: ldo4 {
++				regulator-name = "vreg_pmu_btcmx_0p85";
++			};
++
++			vreg_pmu_rfa_0p8: ldo5 {
++				regulator-name = "vreg_pmu_rfa_0p8";
++			};
++
++			vreg_pmu_rfa_1p2: ldo6 {
++				regulator-name = "vreg_pmu_rfa_1p2";
++			};
++
++			vreg_pmu_rfa_1p7: ldo7 {
++				regulator-name = "vreg_pmu_rfa_1p7";
++			};
++
++			vreg_pmu_pcie_0p9: ldo8 {
++				regulator-name = "vreg_pmu_pcie_0p9";
++			};
++
++			vreg_pmu_pcie_1p8: ldo9 {
++				regulator-name = "vreg_pmu_pcie_1p8";
++			};
++		};
++	};
++};
++
++&apps_rsc {
++	regulators-0 {
++		vreg_s10b_1p8: smps10 {
++			regulator-name = "vreg_s10b_1p8";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++		};
++	};
++};
++
++&pcie0 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&pcie0_default_state>;
++
++	max-link-speed = <2>;
++	status = "okay";
++};
++
++&pcie0_phy {
++	vdda-phy-supply = <&vreg_l5b_0p88>;
++	vdda-pll-supply = <&vreg_l6b_1p2>;
++	status = "okay";
++};
++
++&pcie0_port0 {
++	reset-gpios = <&tlmm 94 GPIO_ACTIVE_LOW>;
++	wake-gpios = <&tlmm 96 GPIO_ACTIVE_LOW>;
++
++	wifi@0 {
++		compatible = "pci17cb,1101";
++		reg = <0x10000 0x0 0x0 0x0 0x0>;
++
++		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
++		vddaon-supply = <&vreg_pmu_aon_0p59>;
++		vddwlcx-supply = <&vreg_pmu_wlcx_0p8>;
++		vddwlmx-supply = <&vreg_pmu_wlmx_0p85>;
++		vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
++		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
++		vddrfa1p7-supply = <&vreg_pmu_rfa_1p7>;
++		vddpcie0p9-supply = <&vreg_pmu_pcie_0p9>;
++		vddpcie1p8-supply = <&vreg_pmu_pcie_1p8>;
++
++		qcom,calibration-variant = "Samsung_B2Q";
++	};
++};
++
++&tlmm {
++	bt_en_state: bt-en-state {
++		pins = "gpio65";
++		function = "gpio";
++		drive-strength = <16>;
++		output-low;
++		bias-pull-down;
++	};
++
++	pcie0_default_state: pcie0-default-state {
++		perst-pins {
++			pins = "gpio94";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-pull-down;
++		};
++
++		clkreq-pins {
++			pins = "gpio95";
++			function = "pcie0_clkreqn";
++			drive-strength = <2>;
++			bias-pull-up;
++		};
++
++		wake-pins {
++			pins = "gpio96";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-pull-up;
++		};
++	};
++
++	wlan_en_state: wlan-en-state {
++		pins = "gpio64";
++		function = "gpio";
++		drive-strength = <16>;
++		output-low;
++		bias-pull-down;
++	};
++
++	/* FEM vendor strap: high = NXP, low = Qorvo; read from userspace. */
++	wlan_fem_sel_state: wlan-fem-sel-state {
++		pins = "gpio3";
++		function = "gpio";
++		bias-disable;
++		input-enable;
++	};
++};
+diff --git i/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q.dts w/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q.dts
+new file mode 100644
+index 000000000..eca9a2ec3
+--- /dev/null
++++ w/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q.dts
+@@ -0,0 +1,360 @@
++// SPDX-License-Identifier: BSD-3-Clause
++/*
++ * Samsung Galaxy Z Flip3 (SM-F711B) - SM8350 "b2q"
++ *
++ * Minimal first-boot board: UFS root, USB peripheral (gadget console),
++ * both panel rails held off, RTC and power keys.  Wi-Fi/audio/camera are
++ * added later from the field reports in ~/flip3-scratch/out/b2q/.
++ */
++
++/dts-v1/;
++
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
++#include "sm8350.dtsi"
++#include "pm8350.dtsi"
++#include "pm8350b.dtsi"
++#include "pm8350c.dtsi"
++#include "pmk8350.dtsi"
++#include "pmr735a.dtsi"
++#include "pmr735b.dtsi"
++
++/ {
++	model = "Samsung Galaxy Z Flip3 (SM-F711B)";
++	compatible = "samsung,b2q", "qcom,sm8350";
++	chassis-type = "handset";
++
++	/* Bootloader DTB matching (values from the stock Lahaina v2.1 DTB). */
++	qcom,msm-id = <0x19f 0x20001>, <0x1c8 0x20001>, <0x1f5 0x20001>;
++	qcom,board-id = <0x10008 0x0c>;
++
++	vph_pwr: vph-pwr-regulator {
++		compatible = "regulator-fixed";
++		regulator-name = "vph_pwr";
++		regulator-min-microvolt = <3700000>;
++		regulator-max-microvolt = <3700000>;
++		regulator-always-on;
++		regulator-boot-on;
++	};
++
++	/*
++	 * Battery info for the MAX77705 charger (monitored-battery). Values
++	 * from the stock DTBO: float voltage 4.44 V, full capacity 3200 mAh.
++	 */
++	battery: battery {
++		compatible = "simple-battery";
++		voltage-min-design-microvolt = <3400000>;
++		voltage-max-design-microvolt = <4440000>;
++		charge-full-design-microamp-hours = <3200000>;
++		constant-charge-current-max-microamp = <1900000>;
++	};
++
++	/*
++	 * The Samsung bootloader fills /memory by name, as it does for stock.
++	 * The ranges below are the ones the bootloader patches in (from the live
++	 * stock FDT), so the tree is also correct if the patch is skipped.
++	 */
++	/delete-node/ memory@80000000;
++
++	memory {
++		device_type = "memory";
++		ddr_device_type = <0x08>;
++		reg = <0x0 0x80000000 0x0 0x39700000>,
++		      <0x0 0xc0000000 0x1 0xc0000000>,
++		      <0x0 0xb9d00000 0x0 0x1e00000>;
++	};
++};
++
++&apps_rsc {
++	regulators-0 {
++		compatible = "qcom,pm8350-rpmh-regulators";
++		qcom,pmic-id = "b";
++
++		vdd-s1-supply = <&vph_pwr>;
++		vdd-s2-supply = <&vph_pwr>;
++		vdd-s3-supply = <&vph_pwr>;
++		vdd-s4-supply = <&vph_pwr>;
++		vdd-s5-supply = <&vph_pwr>;
++		vdd-s6-supply = <&vph_pwr>;
++		vdd-s7-supply = <&vph_pwr>;
++		vdd-s8-supply = <&vph_pwr>;
++		vdd-s9-supply = <&vph_pwr>;
++		vdd-s10-supply = <&vph_pwr>;
++		vdd-s11-supply = <&vph_pwr>;
++		vdd-s12-supply = <&vph_pwr>;
++
++		vdd-l1-l4-supply = <&vreg_s11b_0p95>;
++		vdd-l2-l7-supply = <&vreg_bob>;
++		vdd-l3-l5-supply = <&vreg_bob>;
++		vdd-l6-l9-l10-supply = <&vreg_s11b_0p95>;
++		vdd-l8-supply = <&vreg_s2c_0p8>;
++
++		vreg_s11b_0p95: smps11 {
++			regulator-name = "vreg_s11b_0p95";
++			regulator-min-microvolt = <752000>;
++			regulator-max-microvolt = <1012000>;
++		};
++
++		vreg_s12b_1p25: smps12 {
++			regulator-name = "vreg_s12b_1p25";
++			regulator-min-microvolt = <1224000>;
++			regulator-max-microvolt = <1360000>;
++		};
++
++		vreg_l1b_0p88: ldo1 {
++			regulator-name = "vreg_l1b_0p88";
++			regulator-min-microvolt = <912000>;
++			regulator-max-microvolt = <920000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		vreg_l2b_3p07: ldo2 {
++			regulator-name = "vreg_l2b_3p07";
++			regulator-min-microvolt = <3072000>;
++			regulator-max-microvolt = <3072000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		vreg_l5b_0p88: ldo5 {
++			regulator-name = "vreg_l5b_0p88";
++			regulator-min-microvolt = <880000>;
++			regulator-max-microvolt = <888000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		vreg_l6b_1p2: ldo6 {
++			regulator-name = "vreg_l6b_1p2";
++			regulator-min-microvolt = <1200000>;
++			regulator-max-microvolt = <1208000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		vreg_l7b_2p96: ldo7 {
++			regulator-name = "vreg_l7b_2p96";
++			regulator-min-microvolt = <2400000>;
++			regulator-max-microvolt = <3008000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		vreg_l9b_1p2: ldo9 {
++			regulator-name = "vreg_l9b_1p2";
++			regulator-min-microvolt = <1200000>;
++			regulator-max-microvolt = <1200000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++	};
++
++	regulators-1 {
++		compatible = "qcom,pm8350c-rpmh-regulators";
++		qcom,pmic-id = "c";
++
++		vdd-s1-supply = <&vph_pwr>;
++		vdd-s2-supply = <&vph_pwr>;
++		vdd-s3-supply = <&vph_pwr>;
++		vdd-s4-supply = <&vph_pwr>;
++		vdd-s5-supply = <&vph_pwr>;
++		vdd-s6-supply = <&vph_pwr>;
++		vdd-s7-supply = <&vph_pwr>;
++		vdd-s8-supply = <&vph_pwr>;
++		vdd-s9-supply = <&vph_pwr>;
++		vdd-s10-supply = <&vph_pwr>;
++
++		vdd-l1-l12-supply = <&vreg_s1c_1p86>;
++		vdd-l2-l8-supply = <&vreg_s1c_1p86>;
++		vdd-l3-l4-l5-l7-l13-supply = <&vreg_bob>;
++		vdd-l6-l9-l11-supply = <&vreg_bob>;
++		vdd-l10-supply = <&vreg_s12b_1p25>;
++
++		vdd-bob-supply = <&vph_pwr>;
++
++		vreg_s1c_1p86: smps1 {
++			regulator-name = "vreg_s1c_1p86";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1984000>;
++		};
++
++		vreg_s2c_0p8: smps2 {
++			regulator-name = "vreg_s2c_0p8";
++			regulator-min-microvolt = <640000>;
++			regulator-max-microvolt = <1000000>;
++		};
++
++		vreg_bob: bob {
++			regulator-name = "vreg_bob";
++			regulator-min-microvolt = <3008000>;
++			regulator-max-microvolt = <3960000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
++		};
++
++		vreg_l1c_1p8: ldo1 {
++			regulator-name = "vreg_l1c_1p8";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		vreg_l12c_1p8: ldo12 {
++			regulator-name = "vreg_l12c_1p8";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++			regulator-always-on;
++			regulator-boot-on;
++		};
++	};
++};
++
++&pmk8350_rtc {
++	status = "okay";
++};
++
++&pon_pwrkey {
++	status = "okay";
++};
++
++/*
++ * Kernel log capture: the Samsung bootloader (ABL) reads sec_log from this
++ * region on the next boot and flushes it into its last-kmsg log, so a hung
++ * or panicked kernel is still diagnosable. Region comes from stock bootargs
++ * (sec_log=0x200000@0xF0200000).
++ */
++&reserved_memory {
++	ramoops_region: ramoops@f0b00000 {
++		compatible = "ramoops";
++		reg = <0x0 0xf0b00000 0x0 0x100000>;
++		no-map;
++		record-size = <0x40000>;
++		console-size = <0x40000>;
++		ftrace-size = <0x40000>;
++		pmsg-size = <0x40000>;
++	};
++};
++
++/* ---------------------------------------------------------------- storage */
++&ufs_mem_hc {
++	status = "okay";
++
++	reset-gpios = <&tlmm 203 GPIO_ACTIVE_LOW>;
++
++	vcc-supply = <&vreg_l7b_2p96>;
++	vcc-max-microamp = <800000>;
++	vccq-supply = <&vreg_l9b_1p2>;
++	vccq-max-microamp = <900000>;
++	vdd-hba-supply = <&vreg_l9b_1p2>;
++};
++
++&ufs_mem_phy {
++	status = "okay";
++
++	vdda-phy-supply = <&vreg_l5b_0p88>;
++	vdda-pll-supply = <&vreg_l6b_1p2>;
++};
++
++/* ------------------------------------------------------- USB (peripheral) */
++&usb_1 {
++	status = "okay";
++	dr_mode = "peripheral";
++	qcom,select-utmi-as-pipe-clk;
++};
++
++&usb_1_dwc3 {
++	dr_mode = "peripheral";
++	maximum-speed = "high-speed";
++	phys = <&usb_1_hsphy>;
++	phy-names = "usb2-phy";
++};
++
++&usb_1_hsphy {
++	status = "okay";
++
++	vdda-pll-supply = <&vreg_l5b_0p88>;
++	vdda18-supply = <&vreg_l1c_1p8>;
++	vdda33-supply = <&vreg_l2b_3p07>;
++};
++
++&usb_1_qmpphy {
++	status = "disabled";
++};
++
++&usb_2 {
++	status = "disabled";
++};
++
++/* ----------------------------------------------------- PMIC / Type-C / Chg */
++&gpi_dma0 {
++	status = "okay";
++};
++
++&qupv3_id_0 {
++	status = "okay";
++};
++
++&pm8350c_gpios {
++	/* Stock uses PM8350C GPIO5 as the MAX77705 IRQ line (if_pmic_irq). */
++	max77705_irq_default: max77705-irq-state {
++		pins = "gpio5";
++		function = "normal";
++		input-enable;
++		bias-disable;
++		power-source = <1>;
++	};
++};
++
++&i2c7 {
++	status = "okay";
++
++	max77705: pmic@66 {
++		compatible = "maxim,max77705";
++		reg = <0x66>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&max77705_irq_default>;
++		interrupt-parent = <&pm8350c_gpios>;
++		interrupts = <5 IRQ_TYPE_LEVEL_LOW>;
++		interrupt-controller;
++		#interrupt-cells = <1>;
++	};
++
++	max77705_charger: charger@69 {
++		compatible = "maxim,max77705-charger";
++		reg = <0x69>;
++		monitored-battery = <&battery>;
++		interrupt-parent = <&max77705>;
++		interrupts = <0>;
++	};
++
++	fuel_gauge: fuel-gauge@36 {
++		compatible = "maxim,max77705-battery";
++		reg = <0x36>;
++		power-supplies = <&max77705_charger>;
++		shunt-resistor-micro-ohms = <5000>;
++		interrupt-parent = <&max77705>;
++		interrupts = <2>;
++	};
++};
++
++/* ------------------------------------------------------------ pin control */
++&tlmm {
++	gpio-reserved-ranges = <52 8>;
++};
++
++/*
++ * Disable early-boot crash suspects on SM8350:
++ * - llcc writes SCT / EDAC registers that may be TZ/bootloader-locked
++ * - scm sram points at 0x1468001c (TZ IMEM) instead of stock 0x146bf01c
++ */
++
++&scm {
++	/delete-property/ sram;
++};
++
++&soc {
++	system-cache-controller@9200000 {
++		status = "disabled";
++	};
++
++	sram@14680000 {
++		status = "disabled";
++	};
++};
++
++#include "sm8350-samsung-b2q-reserved.dtsi"
+diff --git i/drivers/bluetooth/hci_qca.c w/drivers/bluetooth/hci_qca.c
+index 158f294c1..06d75a578 100644
+--- i/drivers/bluetooth/hci_qca.c
++++ w/drivers/bluetooth/hci_qca.c
+@@ -636,8 +636,13 @@ static int qca_open(struct hci_uart *hu)
+ 			break;
+ 		}
+ 
+-		if (qcadev->oper_speed)
+-			hu->oper_speed = qcadev->oper_speed;
++		if (qcadev->oper_speed) {
++			if (qcadev->btsoc_type == QCA_QCA6390 &&
++			    qcadev->oper_speed == 115200)
++				hu->oper_speed = 3000000;
++			else
++				hu->oper_speed = qcadev->oper_speed;
++		}
+ 	}
+ 
+ 	timer_setup(&qca->wake_retrans_timer, hci_ibs_wake_retrans_timeout, 0);
+@@ -2066,7 +2071,8 @@ static int qca_setup(struct hci_uart *hu)
+ 	ret = qca_uart_setup(hdev, qca_baudrate, soc_type, ver,
+ 			firmware_name, rampatch_name);
+ 	if (!ret) {
+-		clear_bit(QCA_IBS_DISABLED, &qca->flags);
++		if (soc_type != QCA_QCA6390)
++			clear_bit(QCA_IBS_DISABLED, &qca->flags);
+ 		qca_debugfs_init(hdev);
+ 		hu->hdev->hw_error = qca_hw_error;
+ 		hu->hdev->reset = qca_reset;
+@@ -2113,6 +2119,16 @@ static int qca_setup(struct hci_uart *hu)
+ 	else
+ 		hu->hdev->set_bdaddr = qca_set_bdaddr;
+ 
++	if (soc_type == QCA_QCA6390 &&
++	    hci_test_quirk(hdev, HCI_QUIRK_USE_BDADDR_PROPERTY) &&
++	    !bacmp(&hdev->public_addr, BDADDR_ANY)) {
++		static const bdaddr_t fallback_bdaddr = {
++			.b = { 0x01, 0xad, 0x5a, 0x00, 0x00, 0x02 }
++		};
++		if (!qca_set_bdaddr(hdev, &fallback_bdaddr))
++			hci_clear_quirk(hdev, HCI_QUIRK_USE_BDADDR_PROPERTY);
++	}
++
+ 	if (qcadev && qcadev->support_hfp_hw_offload)
+ 		qca_configure_hfp_offload(hdev);
+ 
+diff --git i/include/linux/types.h w/include/linux/types.h
+index 53e0adca4..567b63cc1 100644
+--- i/include/linux/types.h
++++ w/include/linux/types.h
+@@ -110,7 +110,7 @@ typedef u8			uint8_t;
+ typedef u16			uint16_t;
+ typedef u32			uint32_t;
+ 
+-#if defined(__GNUC__)
++#if defined(__GNUC__) && !defined(__BIONIC__)
+ typedef u64			uint64_t;
+ typedef u64			u_int64_t;
+ typedef s64			int64_t;
+diff --git i/scripts/gen_init_cpio.c w/scripts/gen_init_cpio.c
+index 0f0c61ec2..0ccd76bd3 100644
+--- i/scripts/gen_init_cpio.c
++++ w/scripts/gen_init_cpio.c
+@@ -457,7 +457,8 @@ static int cpio_mkfile(const char *name, const char *location,
+ 			goto error;
+ 
+ 		if (size) {
+-			this_read = copy_file_range(file, NULL, outfd, NULL, size, 0);
++			/* bionic (Termux) has no copy_file_range; use read/write */
++			this_read = 0;
+ 			if (this_read > 0) {
+ 				if (this_read > size)
+ 					goto error;
+diff --git i/sound/soc/qcom/qdsp6/q6afe-dai.c w/sound/soc/qcom/qdsp6/q6afe-dai.c
+index ddcae0c38..3532ed967 100644
+--- i/sound/soc/qcom/qdsp6/q6afe-dai.c
++++ w/sound/soc/qcom/qdsp6/q6afe-dai.c
+@@ -136,6 +136,11 @@ static int q6i2s_hw_params(struct snd_pcm_substream *substream,
+ 	i2s->bit_width = params_width(params);
+ 	i2s->num_channels = params_channels(params);
+ 	i2s->sd_line_mask = dai_data->priv[dai->id].sd_line_mask;
++	if (dai->id == PRIMARY_MI2S_RX) {
++		i2s->sd_line_mask = BIT(1);
++		dev_info(dai->dev, "b2q: forcing PRIMARY_MI2S_RX sd_line_mask to 0x%x\n",
++			 i2s->sd_line_mask);
++	}
+ 
+ 	return 0;
+ }
+diff --git i/sound/soc/qcom/sm8250.c w/sound/soc/qcom/sm8250.c
+index d0015e5f5..6210ccc7d 100644
+--- i/sound/soc/qcom/sm8250.c
++++ w/sound/soc/qcom/sm8250.c
+@@ -90,14 +90,23 @@ static int sm8250_snd_startup(struct snd_pcm_substream *substream)
+ 	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
+ 
+ 	switch (cpu_dai->id) {
+-	case PRIMARY_MI2S_RX:
++	case PRIMARY_MI2S_RX: {
++		int i;
+ 		codec_dai_fmt |= SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_I2S;
+ 		snd_soc_dai_set_sysclk(cpu_dai,
+ 			Q6AFE_LPASS_CLK_ID_PRI_MI2S_IBIT,
+ 			MI2S_BCLK_RATE, SNDRV_PCM_STREAM_PLAYBACK);
+ 		snd_soc_dai_set_fmt(cpu_dai, fmt);
+-		snd_soc_dai_set_fmt(codec_dai, codec_dai_fmt);
++		for_each_rtd_codec_dais(rtd, i, codec_dai) {
++			snd_soc_dai_set_fmt(codec_dai, codec_dai_fmt);
++			snd_soc_dai_set_sysclk(codec_dai, 0, MI2S_BCLK_RATE,
++					       SND_SOC_CLOCK_IN);
++			snd_soc_component_set_sysclk(codec_dai->component, 0, 0,
++						     MI2S_BCLK_RATE,
++						     SND_SOC_CLOCK_IN);
++		}
+ 		break;
++	}
+ 	case SECONDARY_MI2S_RX:
+ 		codec_dai_fmt |= SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_I2S;
+ 		snd_soc_dai_set_sysclk(cpu_dai,
+@@ -106,14 +115,23 @@ static int sm8250_snd_startup(struct snd_pcm_substream *substream)
+ 		snd_soc_dai_set_fmt(cpu_dai, fmt);
+ 		snd_soc_dai_set_fmt(codec_dai, codec_dai_fmt);
+ 		break;
+-	case TERTIARY_MI2S_RX:
++	case TERTIARY_MI2S_RX: {
++		int i;
+ 		codec_dai_fmt |= SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_I2S;
+ 		snd_soc_dai_set_sysclk(cpu_dai,
+ 			Q6AFE_LPASS_CLK_ID_TER_MI2S_IBIT,
+ 			MI2S_BCLK_RATE, SNDRV_PCM_STREAM_PLAYBACK);
+ 		snd_soc_dai_set_fmt(cpu_dai, fmt);
+-		snd_soc_dai_set_fmt(codec_dai, codec_dai_fmt);
++		for_each_rtd_codec_dais(rtd, i, codec_dai) {
++			snd_soc_dai_set_fmt(codec_dai, codec_dai_fmt);
++			snd_soc_dai_set_sysclk(codec_dai, 0, MI2S_BCLK_RATE,
++					       SND_SOC_CLOCK_IN);
++			snd_soc_component_set_sysclk(codec_dai->component, 0, 0,
++						     MI2S_BCLK_RATE,
++						     SND_SOC_CLOCK_IN);
++		}
+ 		break;
++	}
+ 	case QUINARY_MI2S_RX:
+ 		codec_dai_fmt |= SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_I2S;
+ 		snd_soc_dai_set_sysclk(cpu_dai,

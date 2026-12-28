@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Galaxy Z Flip3 (b2q, SM8350) - OPT-IN modem / GNSS bring-up
+ *
+ * This fragment gives 246 MiB of RAM back to the modem firmware so that
+ * MPSS (which contains the GNSS engine) can boot. It is deliberately NOT
+ * part of the default DTB: include it at the END of a board DTS that has
+ * already reclaimed the modem carveout (sm8350-samsung-b2q-full.dts does),
+ * or build sm8350-samsung-b2q-modem.dts.
+ *
+ * Cost: 246 MiB of System RAM (MemTotal drops by about that much).
+ *
+ * Memory sizing - evidence:
+ *  - stock vendor_boot: pil_modem_mem = 256 MiB at 0x8b800000
+ *  - stock DTBO fragment@157 shrinks it to 0xf600000 (246 MiB)
+ *  - the stock b2q modem.mdt: first loadable segment p_paddr 0x8b800000,
+ *    last loadable segment ends at 0x9ae00000 = 0x8b800000 + 0xf600000
+ * So 246 MiB is both sufficient and exact. 256 MiB would also overlap the
+ * rmtfs shared-memory node at 0x9b800000 (sm8350.dtsi memory@9b800000).
+ *
+ * QRTR: no device-tree node is needed. qrtr-smd is an rpmsg driver bound to
+ * the "IPCRTR" channel (MODULE_ALIAS "rpmsg:IPCRTR"), which the modem
+ * firmware announces on the MPSS glink-edge (4080000.remoteproc). The
+ * stock DT's qcom,modem_qrtr / glinkpkt / qrtr-haven nodes are downstream
+ * glink_pkt artifacts and have no mainline counterpart.
+ *
+ * rmtfs: uses the rmtfs_mem node already present in sm8350.dtsi
+ * (memory@9b800000, qcom,client-id = <1>, qcom,vmid = MSS_MSA). Only the
+ * userspace daemon is missing; it is staged in b2q-postmarketos under
+ * services/rmtfs/.
+ */
+
+&reserved_memory {
+	/*
+	 * Restore the modem PIL carveout. sm8350-samsung-b2q-full.dts does
+	 * /delete-node/ memory@8b800000, which also drops the pil_modem_mem
+	 * label, so the node is declared again here.
+	 */
+	pil_modem_mem: memory@8b800000 {
+		reg = <0x0 0x8b800000 0x0 0xf600000>;
+		no-map;
+	};
+};
+
+&mpss {
+	status = "okay";
+	/* qcom_q6v5_pas loads modem.mdt plus its modem.bNN segments. */
+	firmware-name = "qcom/sm8350/modem.mdt";
+	memory-region = <&pil_modem_mem>;
+};

@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Samsung Galaxy Z Flip3 (SM-F711B) - SM8350 "b2q" with modem/GNSS enabled.
+ *
+ * Opt-in variant of sm8350-samsung-b2q-full.dts: it restores the 246 MiB
+ * modem carveout and boots MPSS. Use it only when modem/GNSS is wanted -
+ * the default full DTB keeps that memory as System RAM.
+ */
+
+#include "sm8350-samsung-b2q-full.dts"
+#include "sm8350-samsung-b2q-modem.dtsi"

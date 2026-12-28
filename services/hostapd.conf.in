@@ -1,0 +1,18 @@
+# hostapd template for the Flip3 hotspot (Ubuntu 24.04).
+# b2q-hotspot substitutes @AP_IF@ @SSID@ @PSK@ @HW_MODE@ @CHANNEL@ at start.
+interface=@AP_IF@
+driver=nl80211
+ssid=@SSID@
+hw_mode=@HW_MODE@
+channel=@CHANNEL@
+beacon_int=100
+country_code=IN
+ieee80211d=1
+ieee80211n=1
+wpa=2
+wpa_passphrase=@PSK@
+wpa_key_mgmt=WPA-PSK
+rsn_pairwise=CCMP
+auth_algs=1
+wmm_enabled=1
+ctrl_interface=/run/hostapd

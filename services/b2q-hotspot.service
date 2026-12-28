@@ -1,0 +1,13 @@
+[Unit]
+Description=Flip3 Wi-Fi hotspot (AP on ap0, concurrent with wlp1s0 STA)
+After=network.target wpa_supplicant@wlp1s0.service
+Wants=wpa_supplicant@wlp1s0.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/b2q-hotspot start
+ExecStop=/usr/local/bin/b2q-hotspot stop
+
+[Install]
+WantedBy=multi-user.target

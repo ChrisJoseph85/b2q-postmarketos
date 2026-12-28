@@ -1,0 +1,385 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Samsung Galaxy Z Flip3 (SM-F711B) - SM8350 "b2q" (full peripherals)
+ *
+ * Extends sm8350-samsung-b2q.dts with:
+ *  - Wi-Fi: QCA6390 / WCN685x on PCIe0 (ath11k_pci)
+ *  - Bluetooth: qcom,wcn6855-bt on uart18 sharing qca6390_pmu LDOs
+ *  - Audio / Mic: LPASS LPI DMIC01/23/45 pinmux + CS35L41 stereo amps on i2c5
+ */
+
+#include "sm8350-samsung-b2q.dts"
+#include "sm8350-samsung-b2q-wifi.dtsi"
+
+/ {
+	aliases {
+		serial0 = &uart18;
+	};
+};
+
+/* ----------------------------------------------------- Bluetooth (QCA6490) */
+&tlmm {
+	qup_uart18_ctsrx: qup-uart18-ctsrx-state {
+		pins = "gpio68", "gpio71";
+		function = "qup18";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	qup_uart18_rts: qup-uart18-rts-state {
+		pins = "gpio69";
+		function = "qup18";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	qup_uart18_tx: qup-uart18-tx-state {
+		pins = "gpio70";
+		function = "qup18";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	pri_mi2s_active: pri-mi2s-active-state {
+		sck-pins {
+			pins = "gpio125";
+			function = "mi2s0_sck";
+			drive-strength = <8>;
+			bias-disable;
+		};
+
+		data0-pins {
+			pins = "gpio126";
+			function = "mi2s0_data0";
+			drive-strength = <8>;
+			bias-disable;
+		};
+
+		data1-pins {
+			pins = "gpio127";
+			function = "mi2s0_data1";
+			drive-strength = <8>;
+			bias-disable;
+		};
+
+		ws-pins {
+			pins = "gpio128";
+			function = "mi2s0_ws";
+			drive-strength = <8>;
+			bias-disable;
+		};
+	};
+};
+
+&gpi_dma2 {
+	status = "okay";
+};
+
+&qupv3_id_2 {
+	status = "okay";
+};
+
+&uart18 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&qup_uart18_ctsrx>, <&qup_uart18_rts>, <&qup_uart18_tx>;
+	status = "okay";
+
+	bluetooth: bluetooth {
+		compatible = "qcom,qca6390-bt";
+		firmware-name = "hpnv20.bin", "htbtfw20.tlv";
+
+		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
+		vddaon-supply = <&vreg_pmu_aon_0p59>;
+		vddwlcx-supply = <&vreg_pmu_wlcx_0p8>;
+		vddwlmx-supply = <&vreg_pmu_wlmx_0p85>;
+		vddbtcmx-supply = <&vreg_pmu_btcmx_0p85>;
+		vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
+		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
+		vddrfa1p7-supply = <&vreg_pmu_rfa_1p7>;
+	};
+};
+
+/* ------------------------------------------- Audio / DMIC / CS35L41 amps */
+&pil_adsp_mem {
+	reg = <0x0 0x85200000 0x0 0x3000000>;
+};
+
+&pil_camera_mem {
+	reg = <0x0 0x9b800000 0x0 0x500000>;
+};
+
+&pil_video_mem {
+	reg = <0x0 0x9bd00000 0x0 0x500000>;
+};
+
+&pil_cvp_mem {
+	reg = <0x0 0x9c200000 0x0 0x500000>;
+};
+
+&pil_slpi_mem {
+	reg = <0x0 0x9c700000 0x0 0x1600000>;
+};
+
+&adsp {
+	status = "okay";
+	firmware-name = "qcom/sm8350/adsp.mdt";
+};
+
+&q6afecc {
+	status = "okay";
+};
+
+&q6afedai {
+	dai@16 {
+		reg = <PRIMARY_MI2S_RX>;
+		qcom,sd-lines = <1>;
+	};
+};
+
+/* Reclaim 256 MiB pil_modem_mem (0x8b800000); modem is unused. */
+&mpss {
+	/delete-property/ memory-region;
+};
+
+&reserved_memory {
+	/delete-node/ memory@8b800000;
+};
+
+/ {
+	sound: sound {
+		compatible = "qcom,sm8250-sndcard";
+		model = "Samsung-Galaxy-Z-Flip3-b2q";
+		pinctrl-names = "default";
+		pinctrl-0 = <&pri_mi2s_active>;
+
+		mm1-dai-link {
+			link-name = "MultiMedia1";
+			cpu {
+				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA1>;
+			};
+		};
+
+		speaker-dai-link {
+			link-name = "Primary MI2S Playback";
+			cpu {
+				sound-dai = <&q6afedai PRIMARY_MI2S_RX>;
+			};
+			platform {
+				sound-dai = <&q6routing>;
+			};
+			codec {
+				sound-dai = <&cs35l41_r 0>, <&cs35l41_l 0>;
+			};
+		};
+
+		va-dai-link {
+			link-name = "VA Capture";
+			cpu {
+				sound-dai = <&q6afedai VA_CODEC_DMA_TX_0>;
+			};
+			platform {
+				sound-dai = <&q6routing>;
+			};
+			codec {
+				sound-dai = <&vamacro 0>;
+			};
+		};
+
+		tx-dai-link {
+			link-name = "TX Capture";
+			cpu {
+				sound-dai = <&q6afedai TX_CODEC_DMA_TX_3>;
+			};
+			platform {
+				sound-dai = <&q6routing>;
+			};
+			codec {
+				sound-dai = <&txmacro 0>;
+			};
+		};
+	};
+
+	cs35l41_vreg: regulator-cs35l41 {
+		compatible = "regulator-fixed";
+		regulator-name = "cs35l41_vreg";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+	};
+};
+
+&soc {
+	vamacro: codec@3370000 {
+		compatible = "qcom,sm8250-lpass-va-macro";
+		reg = <0 0x03370000 0 0x1000>;
+		clocks = <&q6afecc LPASS_CLK_ID_VA_CORE_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
+			 <&q6afecc LPASS_HW_MACRO_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
+			 <&q6afecc LPASS_HW_DCODEC_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
+		clock-names = "mclk", "macro", "dcodec";
+		pinctrl-names = "default";
+		pinctrl-0 = <&dmic01_active>, <&dmic23_active>, <&dmic45_active>;
+		vdd-micb-supply = <&vreg_s10b_1p8>;
+		qcom,dmic-sample-rate = <2400000>;
+		#clock-cells = <0>;
+		clock-output-names = "fsgen";
+		#sound-dai-cells = <1>;
+	};
+
+	txmacro: codec@3220000 {
+		compatible = "qcom,sm8250-lpass-tx-macro";
+		reg = <0 0x03220000 0 0x1000>;
+		clocks = <&q6afecc LPASS_CLK_ID_TX_CORE_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
+			 <&q6afecc LPASS_CLK_ID_TX_CORE_NPL_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
+			 <&q6afecc LPASS_HW_MACRO_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
+			 <&q6afecc LPASS_HW_DCODEC_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
+			 <&vamacro>;
+		clock-names = "mclk", "npl", "macro", "dcodec", "fsgen";
+		qcom,dmic-sample-rate = <2400000>;
+		#clock-cells = <0>;
+		clock-output-names = "mclk";
+		#sound-dai-cells = <1>;
+	};
+};
+
+&lpass_tlmm {
+	dmic01_active: dmic01-active-state {
+		clk-pins {
+			pins = "gpio6";
+			function = "dmic1_clk";
+			drive-strength = <2>;
+			output-high;
+		};
+		data-pins {
+			pins = "gpio7";
+			function = "dmic1_data";
+			drive-strength = <2>;
+			input-enable;
+		};
+	};
+
+	dmic01_sleep: dmic01-sleep-state {
+		clk-pins {
+			pins = "gpio6";
+			function = "dmic1_clk";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+		data-pins {
+			pins = "gpio7";
+			function = "dmic1_data";
+			drive-strength = <2>;
+			input-enable;
+		};
+	};
+
+	dmic23_active: dmic23-active-state {
+		clk-pins {
+			pins = "gpio8";
+			function = "dmic2_clk";
+			drive-strength = <2>;
+			output-high;
+		};
+		data-pins {
+			pins = "gpio9";
+			function = "dmic2_data";
+			drive-strength = <2>;
+			input-enable;
+		};
+	};
+
+	dmic23_sleep: dmic23-sleep-state {
+		clk-pins {
+			pins = "gpio8";
+			function = "dmic2_clk";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+		data-pins {
+			pins = "gpio9";
+			function = "dmic2_data";
+			drive-strength = <2>;
+			input-enable;
+		};
+	};
+
+	dmic45_active: dmic45-active-state {
+		clk-pins {
+			pins = "gpio12";
+			function = "dmic3_clk";
+			drive-strength = <2>;
+			output-high;
+		};
+		data-pins {
+			pins = "gpio13";
+			function = "dmic3_data";
+			drive-strength = <2>;
+			input-enable;
+		};
+	};
+
+	dmic45_sleep: dmic45-sleep-state {
+		clk-pins {
+			pins = "gpio12";
+			function = "dmic3_clk";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+		data-pins {
+			pins = "gpio13";
+			function = "dmic3_data";
+			drive-strength = <2>;
+			input-enable;
+		};
+	};
+};
+
+&i2c5 {
+	status = "okay";
+	clock-frequency = <1000000>;
+
+	cs35l41_r: speaker-amp@40 {
+		compatible = "cirrus,cs35l41";
+		reg = <0x40>;
+		#sound-dai-cells = <1>;
+
+		interrupt-parent = <&tlmm>;
+		interrupts = <26 IRQ_TYPE_LEVEL_LOW>;
+		reset-gpios = <&tlmm 93 GPIO_ACTIVE_HIGH>;
+
+		VA-supply = <&cs35l41_vreg>;
+		VP-supply = <&cs35l41_vreg>;
+
+		cirrus,right-channel-amp;
+		sound-name-prefix = "Right";
+		cirrus,boost-ind-nanohenry = <1000>;
+		cirrus,boost-cap-microfarad = <15>;
+		cirrus,boost-peak-milliamp = <4100>;
+		cirrus,asp-sdout-hiz = <3>;
+		cirrus,gpio2-src-select = <2>;
+		cirrus,gpio2-output-enable;
+	};
+
+	cs35l41_l: speaker-amp@41 {
+		compatible = "cirrus,cs35l41";
+		reg = <0x41>;
+		#sound-dai-cells = <1>;
+
+		interrupt-parent = <&tlmm>;
+		interrupts = <26 IRQ_TYPE_LEVEL_LOW>;
+		reset-gpios = <&tlmm 97 GPIO_ACTIVE_HIGH>;
+
+		VA-supply = <&cs35l41_vreg>;
+		VP-supply = <&cs35l41_vreg>;
+		sound-name-prefix = "Left";
+
+		cirrus,boost-ind-nanohenry = <1000>;
+		cirrus,boost-cap-microfarad = <15>;
+		cirrus,boost-peak-milliamp = <4100>;
+		cirrus,asp-sdout-hiz = <3>;
+		cirrus,gpio2-src-select = <2>;
+		cirrus,gpio2-output-enable;
+	};
+};

@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Samsung Galaxy Z Flip3 (SM-F711B) - ONE-FLASH test image for the next
+ * Download Mode session: modem/GNSS enabled + the RAM reclaims that are
+ * compatible with a running modem.
+ *
+ * = sm8350-samsung-b2q-modem.dts (246 MiB modem carveout, MPSS enabled)
+ * + the RAM reclaim patches that do not overlap the modem, camera or the
+ *   sensor stack:
+ *     - CDSP/NPU carveout                30 MiB   (kernel/ram/0001)
+ *     - venus video carveout              5 MiB   (kernel/ram/0003)
+ *     - CVP carveout                      5 MiB   (kernel/ram/0004)
+ *     - IPA/GPU zap-shader carveouts     112 KiB   (kernel/ram/0006)
+ *     - cdsp_secure_heap excess          64 MiB   (kernel/ram/unproven/0001)
+ *     - removed_mem excess               10 MiB   (kernel/ram/unproven/0002)
+ *   = 114.109375 MiB = 116,848 KiB
+ *
+ * Deliberately NOT reclaimed here:
+ *   - modem carveout (needed by MPSS/GNSS)
+ *   - SLPI/sensors (needed for the sensor stack / camera work in progress)
+ *   - camera carveout (camera bring-up in progress; it also overlaps rmtfs)
+ *
+ * SAFETY: qcom,auto-boot = <0> on &mpss.  This mainline driver takes
+ * auto_boot from mpss_resource_init (.auto_boot = false, see
+ * drivers/remoteproc/qcom_q6v5_pas.c), so MPSS is never started at probe;
+ * the property is kept as an explicit marker of that requirement.  The
+ * modem is started by hand (services/modem/mpss-start.sh) only after ssh
+ * is up.  If PAS auth/reset resets the SoC, the next boot does not retry
+ * the modem, so it cannot bootloop.
+ */
+
+#include "sm8350-samsung-b2q-full.dts"
+#include "sm8350-samsung-b2q-modem.dtsi"
+
+/* Never auto-start MPSS at probe. */
+&mpss {
+	qcom,auto-boot = <0>;
+};
+
+/* ---- RAM reclaim: CDSP/NPU (30 MiB) ---- */
+&cdsp {
+	/delete-property/ memory-region;
+};
+
+&reserved_memory {
+	/delete-node/ memory@89700000;
+};
+
+/* ---- RAM reclaim: venus video (5 MiB) ---- */
+&iris {
+	/delete-property/ memory-region;
+};
+
+&reserved_memory {
+	/delete-node/ memory@85700000;
+	/delete-node/ pil_video_region@9bd00000;
+};
+
+/* ---- RAM reclaim: CVP (5 MiB) ---- */
+&reserved_memory {
+	/delete-node/ memory@85c00000;
+	/delete-node/ pil_cvp_region@9c200000;
+};
+
+/* ---- RAM reclaim: IPA fw/GSI + GPU zap shader (112 KiB) ---- */
+&ipa {
+	/delete-property/ memory-region;
+};
+
+&gpu_zap_shader {
+	/delete-property/ memory-region;
+};
+
+&reserved_memory {
+	/delete-node/ memory@8b500000;
+	/delete-node/ memory@8b510000;
+	/delete-node/ memory@8b51a000;
+};
+
+/*
+ * Unproven-but-evidenced shrinks: keep exactly what the stock b2q firmware
+ * keeps (stock /proc/iomem shows the rest as System RAM).
+ */
+&cdsp_secure_heap {
+	reg = <0x0 0x80c00000 0x0 0x600000>;	/* 70 MiB -> 6 MiB */
+};
+
+&removed_mem {
+	reg = <0x0 0xd8800000 0x0 0x5e00000>;	/* 104 MiB -> 94 MiB */
+};

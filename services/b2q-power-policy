@@ -1,0 +1,162 @@
+#!/bin/sh
+# b2q-power-policy: keep the Flip3 hotspot on and enter low-power mode when the
+# charger has been disconnected for more than LOWPOWER_AFTER seconds.
+#
+# Policy:
+#   charger online                       -> normal mode + hotspot ON
+#   charger offline <  LOWPOWER_AFTER    -> normal mode + hotspot ON
+#   charger offline >= LOWPOWER_AFTER    -> low power (hotspot OFF, CPU capped)
+#   charging resumed                     -> normal mode + hotspot ON
+#
+# If low power was entered by someone else (b2q-power low by hand), the policy
+# leaves it alone while charging until it is cleared.
+set -u
+
+CONF=${B2Q_POLICY_CONF:-/etc/b2q/power-policy.conf}
+[ -f "$CONF" ] && . "$CONF"
+
+CHECK_INTERVAL=${CHECK_INTERVAL:-60}
+LOWPOWER_AFTER=${LOWPOWER_AFTER:-600}
+CHARGER_ONLINE=${CHARGER_ONLINE:-/sys/class/power_supply/max77705-charger/online}
+STATE_DIR=${STATE_DIR:-/run/b2q-power-policy}
+OFFLINE_SINCE_FILE=${OFFLINE_SINCE_FILE:-/var/lib/b2q/power-policy/offline_since}
+LOG=${LOG:-/var/log/b2q-power-policy.log}
+HOTSPOT_UNIT=${HOTSPOT_UNIT:-b2q-hotspot.service}
+POWER_CMD=${POWER_CMD:-/usr/local/bin/b2q-power}
+LOW_FLAG=${LOW_FLAG:-/run/b2q-power}
+DRY_RUN=${DRY_RUN:-0}
+ONCE=${ONCE:-0}
+
+MODE_FILE=$STATE_DIR/mode
+
+log() {
+	mkdir -p "$(dirname "$LOG")" 2>/dev/null
+	printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" | tee -a "$LOG"
+}
+
+run() {
+	if [ "$DRY_RUN" = 1 ]; then
+		log "[dry-run] $*"
+	else
+		"$@"
+	fi
+}
+
+mode() { cat "$MODE_FILE" 2>/dev/null || echo unknown; }
+set_mode() { mkdir -p "$STATE_DIR"; echo "$1" > "$MODE_FILE"; }
+
+# Charger state. Returns 1 (online), 0 (offline) or ? (unknown -> treat online).
+charger_online() {
+	v=$(cat "$CHARGER_ONLINE" 2>/dev/null | tr -d '[:space:]')
+	case "$v" in
+		1) echo 1 ;;
+		0) echo 0 ;;
+		*) echo "?" ;;
+	esac
+}
+
+do_normal() {
+	run "$POWER_CMD" normal
+	run systemctl start "$HOTSPOT_UNIT"
+	set_mode normal
+	log "normal mode + hotspot ON"
+}
+
+do_low() {
+	run systemctl stop "$HOTSPOT_UNIT"
+	run "$POWER_CMD" low
+	set_mode low
+	log "LOW POWER mode (hotspot OFF, CPU capped)"
+}
+
+# Make sure the hotspot is really up, even if it died behind our back.
+ensure_hotspot() {
+	if ! systemctl is-active --quiet "$HOTSPOT_UNIT"; then
+		log "hotspot not running; starting it"
+		run systemctl start "$HOTSPOT_UNIT"
+	fi
+}
+
+tick() {
+	now=$(date +%s)
+	online=$(charger_online)
+	m=$(mode)
+
+	# Low power entered by someone else (e.g. "b2q-power low" by hand):
+	# honour it, keep the hotspot off, and do not fight it.
+	if [ -e "$LOW_FLAG" ] && [ "$m" != low ]; then
+		if [ "$m" != external ]; then
+			log "low power active externally; hotspot OFF, leaving power as is"
+			run systemctl stop "$HOTSPOT_UNIT"
+			set_mode external
+		fi
+		return 0
+	fi
+	# Low power cleared by hand: restore and give the 10 min timer a fresh start.
+	if [ ! -e "$LOW_FLAG" ] && [ "$m" = low ]; then
+		log "low power cleared externally; restoring and restarting timer"
+		rm -f "$OFFLINE_SINCE_FILE"
+		do_normal
+		return 0
+	fi
+
+	if [ "$online" != 0 ]; then
+		rm -f "$OFFLINE_SINCE_FILE"
+		if [ "$m" != normal ]; then
+			log "charger online (online=$online, state=$m) -> restore"
+			do_normal
+		else
+			ensure_hotspot
+		fi
+		return 0
+	fi
+
+	# charger offline
+	since=$(cat "$OFFLINE_SINCE_FILE" 2>/dev/null || echo "")
+	case "$since" in
+		''|*[!0-9]*) since="" ;;
+	esac
+	if [ -z "$since" ] || [ "$since" -gt "$now" ]; then
+		since=$now
+		mkdir -p "$(dirname "$OFFLINE_SINCE_FILE")"
+		echo "$since" > "$OFFLINE_SINCE_FILE"
+		log "charger disconnected; starting ${LOWPOWER_AFTER}s timer"
+	fi
+	elapsed=$((now - since))
+
+	if [ "$elapsed" -ge "$LOWPOWER_AFTER" ]; then
+		if [ "$m" != low ]; then
+			log "charger offline for ${elapsed}s (>= ${LOWPOWER_AFTER}s) -> low power"
+			do_low
+		fi
+	else
+		if [ "$m" != normal ]; then
+			log "charger offline for ${elapsed}s (< ${LOWPOWER_AFTER}s) -> keep normal + hotspot"
+			do_normal
+		else
+			ensure_hotspot
+		fi
+	fi
+}
+
+case "${1:-run}" in
+	--once|once) ONCE=1 ;;
+	--status|status)
+		echo "mode: $(mode)"
+		echo "charger online: $(charger_online) ($CHARGER_ONLINE)"
+		echo "offline since: $(cat "$OFFLINE_SINCE_FILE" 2>/dev/null || echo -)"
+		echo "threshold: ${LOWPOWER_AFTER}s"
+		echo "hotspot: $(systemctl is-active "$HOTSPOT_UNIT" 2>/dev/null)"
+		exit 0
+		;;
+	--dry-run|dry-run) DRY_RUN=1 ;;
+esac
+
+log "policy starting: interval=${CHECK_INTERVAL}s threshold=${LOWPOWER_AFTER}s charger=$CHARGER_ONLINE dry_run=$DRY_RUN"
+trap 'log "policy stopping"; exit 0' TERM INT
+while :; do
+	tick
+	[ "$ONCE" = 1 ] && break
+	sleep "$CHECK_INTERVAL" &
+	wait $!
+done

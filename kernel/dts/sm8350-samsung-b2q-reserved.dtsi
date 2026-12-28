@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// Samsung firmware/TZ carve-outs from the live bootloader FDT
+// (/sys/firmware/fdt, pulled 2026-12-16). Reserved so the kernel never
+// maps or allocates over protected memory. Overlaps with the mainline
+// set are intentional and harmless.
+
+&reserved_memory {
+	sec_debug_rdx_bootdev: sec_debug_rdx_bootdev {
+		reg = <0x1 0x0 0x0 0xad00000>;
+	};
+
+	/* Samsung secure-world / bootloader owned regions (stock FDT). */
+	tima_region: tima_region@b0100000 {
+		reg = <0x0 0xb0100000 0x0 0x100000>;
+		no-map;
+	};
+
+	uh_heap_region: uh_heap_region@b0200000 {
+		reg = <0x0 0xb0200000 0x0 0x200000>;
+		no-map;
+	};
+
+	uh_guest_region: uh_guest_region@b0400000 {
+		reg = <0x0 0xb0400000 0x0 0x1400000>;
+		no-map;
+	};
+
+	hdm_region: hdm_region@9fb00000 {
+		reg = <0x0 0x9fb00000 0x0 0x1000>;
+		no-map;
+	};
+
+	kaslr_region: kaslr_region@a0001000 {
+		reg = <0x0 0xa0001000 0x0 0x1000>;
+		no-map;
+	};
+
+
+	splash_memory: splash_region@e4000000 {
+		reg = <0x0 0xe4000000 0x0 0x2300000>;
+		no-map;
+	};
+
+	dfps_data_region: dfps_data_region@e6300000 {
+		reg = <0x0 0xe6300000 0x0 0x100000>;
+		no-map;
+	};
+
+	sec_debug_region: sec_debug_region@f0000000 {
+		reg = <0x0 0xf0000000 0x0 0x900000>;
+		no-map;
+	};
+
+	ss_plog_region: ss_plog@f0900000 {
+		reg = <0x0 0xf0900000 0x0 0x200000>;
+		no-map;
+	};
+
+	/* Subsystem firmware regions (stock addresses; mainline's differ). */
+	pil_spss_region: pil_spss_region@8b51c000 {
+		reg = <0x0 0x8b51c000 0x0 0x100000>;
+		no-map;
+	};
+
+	pil_camera_region: pil_camera_region@9b800000 {
+		reg = <0x0 0x9b800000 0x0 0x500000>;
+		no-map;
+	};
+
+	pil_video_region: pil_video_region@9bd00000 {
+		reg = <0x0 0x9bd00000 0x0 0x500000>;
+		no-map;
+	};
+
+	pil_cvp_region: pil_cvp_region@9c200000 {
+		reg = <0x0 0x9c200000 0x0 0x500000>;
+		no-map;
+	};
+
+	pil_slpi_region: pil_slpi_region@9c700000 {
+		reg = <0x0 0x9c700000 0x0 0x1600000>;
+		no-map;
+	};
+};

@@ -1,0 +1,255 @@
+#!/bin/sh
+# b2q-hotspot: manage the Flip3 Wi-Fi hotspot on Ubuntu 24.04.
+#
+# Runs an AP virtual interface (ap0) on the same wiphy as the station
+# interface (wlp1s0). Follows the STA channel when connected so single-radio
+# STA+AP stays usable, and uses iptables-legacy for NAT because the Flip3
+# Ubuntu kernel lacks CONFIG_NFT_CHAIN_NAT.
+set -u
+
+CONF=/etc/b2q/hotspot.conf
+[ -f "$CONF" ] && . "$CONF"
+
+AP_IF=${AP_IF:-ap0}
+STA_IF=${STA_IF:-wlp1s0}
+PHY=${PHY:-phy0}
+SSID=${SSID:-Flip3-Hotspot}
+PSK=${PSK:-}
+AP_CIDR=${AP_CIDR:-192.168.50.1/24}
+AP_NET=${AP_NET:-192.168.50.0/24}
+DEFAULT_CHANNEL=${DEFAULT_CHANNEL:-1}
+STA_WAIT=${STA_WAIT:-25}
+OUT_IFS=${OUT_IFS:-"wlp1s0 usb0"}
+HOSTAPD_TEMPLATE=${HOSTAPD_TEMPLATE:-/etc/b2q/hostapd.conf.in}
+DNSMASQ_CONF=${DNSMASQ_CONF:-/etc/b2q/dnsmasq-hotspot.conf}
+RUNDIR=/run/b2q-hotspot
+HOSTAPD_CONF=$RUNDIR/hostapd.conf
+NAT_COMMENT="b2q-hotspot"
+
+log() { echo "b2q-hotspot: $*"; }
+
+validate_psk() {
+	if [ -z "$PSK" ]; then
+		log "ERROR: PSK is empty in $CONF; refusing to start"
+		return 1
+	fi
+	if [ "$PSK" = "flip3hotspot" ]; then
+		log "ERROR: PSK is set to the insecure default; set a strong password in $CONF"
+		return 1
+	fi
+	if [ "${#PSK}" -lt 8 ]; then
+		log "ERROR: PSK must be at least 8 characters in $CONF"
+		return 1
+	fi
+	return 0
+}
+
+sed_escape() {
+	printf '%s' "$1" | sed 's/[\\|&]/\\&/g'
+}
+
+# --- channel selection -------------------------------------------------------
+# Echoes "<hw_mode> <channel>" for the AP.
+ap_channel() {
+	ch=""
+	freq=""
+	if [ -e "/sys/class/net/$STA_IF" ]; then
+		line=$(iw dev "$STA_IF" info 2>/dev/null | awk '/^[ \t]*channel /{print $2, $3; exit}')
+		ch=$(echo "$line" | awk '{print $1}')
+		freq=$(echo "$line" | awk '{print $2}' | tr -d '(')
+	fi
+	if [ -z "$ch" ]; then
+		case "$DEFAULT_CHANNEL" in
+			''|*[!0-9]*) echo "g 1" ;;
+			*)
+				if [ "$DEFAULT_CHANNEL" -ge 36 ]; then
+					echo "a $DEFAULT_CHANNEL"
+				else
+					echo "g $DEFAULT_CHANNEL"
+				fi
+				;;
+		esac
+		return
+	fi
+	case "$freq" in
+		''|*[!0-9]*) mode=g ;;
+		*)
+			if [ "$freq" -lt 3000 ]; then mode=g; else mode=a; fi
+			;;
+	esac
+	echo "$mode $ch"
+}
+
+# --- helpers ----------------------------------------------------------------
+hostapd_pid() { [ -f "$RUNDIR/hostapd.pid" ] && cat "$RUNDIR/hostapd.pid"; }
+hostapd_running() { p=$(hostapd_pid); [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+
+write_hostapd_conf() {
+	mkdir -p "$RUNDIR"
+	set -- $(ap_channel)
+	mode=$1
+	ch=$2
+	esc_ap=$(sed_escape "$AP_IF")
+	esc_ssid=$(sed_escape "$SSID")
+	esc_psk=$(sed_escape "$PSK")
+	esc_mode=$(sed_escape "$mode")
+	esc_ch=$(sed_escape "$ch")
+	umask 077
+	sed -e "s|@AP_IF@|$esc_ap|g" \
+	    -e "s|@SSID@|$esc_ssid|g" \
+	    -e "s|@PSK@|$esc_psk|g" \
+	    -e "s|@HW_MODE@|$esc_mode|g" \
+	    -e "s|@CHANNEL@|$esc_ch|g" \
+	    "$HOSTAPD_TEMPLATE" > "$HOSTAPD_CONF"
+	chmod 600 "$HOSTAPD_CONF"
+	log "channel selection: hw_mode=$mode channel=$ch (STA ${STA_IF})"
+}
+
+ensure_ap_iface() {
+	if [ ! -e "/sys/class/net/$AP_IF" ]; then
+		iw phy "$PHY" interface add "$AP_IF" type __ap || return 1
+		log "created AP interface $AP_IF on $PHY"
+	fi
+	ip link set "$AP_IF" up
+}
+
+wait_for_sta() {
+	i=0
+	while [ "$i" -lt "$STA_WAIT" ]; do
+		iw dev "$STA_IF" info 2>/dev/null | grep -q 'channel ' && return 0
+		sleep 1
+		i=$((i + 1))
+	done
+	return 0
+}
+
+start_hostapd() {
+	ensure_ap_iface || return 1
+	wait_for_sta
+	write_hostapd_conf
+	if hostapd_running; then
+		old=$(grep -E '^(hw_mode|channel)=' "$HOSTAPD_CONF.old" 2>/dev/null)
+		new=$(grep -E '^(hw_mode|channel)=' "$HOSTAPD_CONF")
+		if [ "$old" != "$new" ]; then
+			log "channel changed, restarting hostapd"
+			kill "$(hostapd_pid)" 2>/dev/null
+			sleep 1
+		else
+			cp "$HOSTAPD_CONF" "$HOSTAPD_CONF.old"
+			chmod 600 "$HOSTAPD_CONF.old"
+			return 0
+		fi
+	fi
+	hostapd -B -P "$RUNDIR/hostapd.pid" "$HOSTAPD_CONF" || return 1
+	cp "$HOSTAPD_CONF" "$HOSTAPD_CONF.old"
+	chmod 600 "$HOSTAPD_CONF.old"
+	sleep 1
+	hostapd_running
+}
+
+start_dhcp() {
+	ip addr replace "$AP_CIDR" dev "$AP_IF"
+	sysctl -q -w net.ipv4.ip_forward=1
+	if [ -f "$RUNDIR/dnsmasq.pid" ] && kill -0 "$(cat "$RUNDIR/dnsmasq.pid")" 2>/dev/null; then
+		return 0
+	fi
+	dnsmasq --conf-file="$DNSMASQ_CONF" --pid-file="$RUNDIR/dnsmasq.pid"
+}
+
+add_ipt_rule() {
+	table=$1
+	shift
+	if ! iptables-legacy -t "$table" -C "$@" >/dev/null 2>&1; then
+		iptables-legacy -t "$table" -A "$@" || return 1
+	fi
+	return 0
+}
+
+del_ipt_rule() {
+	table=$1
+	shift
+	i=0
+	while [ "$i" -lt 10 ]; do
+		iptables-legacy -t "$table" -D "$@" >/dev/null 2>&1 || break
+		i=$((i + 1))
+	done
+}
+
+start_nat() {
+	if ! command -v iptables-legacy >/dev/null 2>&1; then
+		log "ERROR: iptables-legacy not found (install iptables package)"
+		return 1
+	fi
+	rc=0
+	for out_if in $OUT_IFS; do
+		add_ipt_rule nat POSTROUTING -s "$AP_NET" -o "$out_if" -j MASQUERADE || rc=1
+		add_ipt_rule filter FORWARD -i "$AP_IF" -o "$out_if" -j ACCEPT || rc=1
+		add_ipt_rule filter FORWARD -i "$out_if" -o "$AP_IF" \
+			-m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT || rc=1
+	done
+	return "$rc"
+}
+
+stop_nat() {
+	if ! command -v iptables-legacy >/dev/null 2>&1; then
+		return 0
+	fi
+	for out_if in $OUT_IFS; do
+		del_ipt_rule nat POSTROUTING -s "$AP_NET" -o "$out_if" -j MASQUERADE
+		del_ipt_rule filter FORWARD -i "$AP_IF" -o "$out_if" -j ACCEPT
+		del_ipt_rule filter FORWARD -i "$out_if" -o "$AP_IF" \
+			-m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+	done
+}
+
+start() {
+	validate_psk || return 1
+	mkdir -p "$RUNDIR"
+	if ! start_hostapd; then
+		log "ERROR: hostapd failed to start"
+		return 1
+	fi
+	start_dhcp || log "WARNING: dnsmasq failed"
+	start_nat || log "WARNING: iptables-legacy NAT rules failed"
+	log "hotspot UP: SSID=$SSID iface=$AP_IF addr=$AP_CIDR"
+}
+
+stop() {
+	if hostapd_running; then
+		kill "$(hostapd_pid)" 2>/dev/null
+		for i in 1 2 3 4 5; do hostapd_running || break; sleep 1; done
+	fi
+	rm -f "$RUNDIR/hostapd.pid" "$HOSTAPD_CONF" "$HOSTAPD_CONF.old"
+	if [ -f "$RUNDIR/dnsmasq.pid" ]; then
+		kill "$(cat "$RUNDIR/dnsmasq.pid")" 2>/dev/null
+		rm -f "$RUNDIR/dnsmasq.pid"
+	fi
+	stop_nat
+	if [ -e "/sys/class/net/$AP_IF" ]; then
+		ip link set "$AP_IF" down 2>/dev/null || true
+		iw dev "$AP_IF" del 2>/dev/null || true
+	fi
+	log "hotspot DOWN"
+}
+
+status() {
+	if hostapd_running; then
+		echo "hotspot: UP (hostapd pid $(hostapd_pid))"
+		hostapd_cli -i "$AP_IF" status 2>/dev/null | grep -E '^(state|ssid|freq|channel)='
+		echo "clients: $(hostapd_cli -i "$AP_IF" all_sta 2>/dev/null | grep -c '^[0-9a-f:]\{17\}$')"
+	else
+		echo "hotspot: DOWN"
+	fi
+	ip -4 addr show "$AP_IF" 2>/dev/null | grep -E 'inet ' || true
+	if command -v iptables-legacy >/dev/null 2>&1; then
+		echo "nat rules ($AP_NET): $(iptables-legacy -t nat -S POSTROUTING 2>/dev/null | grep -c "$AP_NET" || true)"
+	fi
+}
+
+case "${1:-status}" in
+	start|up) start ;;
+	stop|down) stop ;;
+	restart) stop; start ;;
+	status) status ;;
+	*) echo "usage: b2q-hotspot {start|stop|restart|status}"; exit 2 ;;
+esac
